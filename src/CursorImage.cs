@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -24,7 +25,7 @@ internal static class CursorDecoder
     // Colour used for "invert screen" pixels of monochrome cursors, as they would appear on white paper.
     private const int InvertColor = unchecked((int)0xFF17171C);
 
-    /// <summary>The picture of a .cur or .ani file for a sticker, or null. Of an animation it's the first frame.</summary>
+    /// <summary>The picture of a .cur or .ani file for a sticker, or null. Of an animation it's the first frame with something in it.</summary>
     /// <param name="size">How large the pointer is going to be, in pixels.</param>
     /// <param name="detail">How many times as large a picture it asks for, if there is one.</param>
     /// <param name="smooth">Smooths even the smallest ones, which suits drawings that were only made small.</param>
@@ -33,11 +34,24 @@ internal static class CursorDecoder
         try
         {
             byte[] data = File.ReadAllBytes(path);
-            int start = 0, length = data.Length;
-            if (data.Length >= 12 && Ascii(data, 0) == "RIFF" && Ascii(data, 8) == "ACON" && !FirstFrame(data, out start, out length)) return null;
+            bool moves = data.Length >= 12 && Ascii(data, 0) == "RIFF" && Ascii(data, 8) == "ACON";
+            if (!moves) return Read(data, 0, data.Length, size, detail, smooth);
+            return Frames(data).Select(f => Read(data, f.Key, f.Value, size, detail, smooth)).FirstOrDefault(p => p != null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
+    private static PointerPicture Read(byte[] data, int start, int length, float size, float detail, bool smooth)
+    {
+        try
+        {
             var sizes = Sizes(data, start, length);
             var image = DecodeIconGroup(data, start, length, (int)(size * detail));
+            // Some files have a size in them that nobody drew anything in, so then it's the largest of the others.
+            for (int i = sizes.Count - 1; i >= 0 && (image == null || Box(image).IsEmpty); i--) image = DecodeIconGroup(data, start, length, sizes[i]);
             if (image == null) return null;
             if (!FewColours(image)) return Trim(image, dots: !smooth && sizes[sizes.Count - 1] < SmallestSmooth);
 
@@ -250,8 +264,8 @@ internal static class CursorDecoder
         return bmp;
     }
 
-    /// <summary>Where the frame an animation starts with is inside its file.</summary>
-    private static bool FirstFrame(byte[] d, out int start, out int length)
+    /// <summary>Where the frames of an animation are inside its file, and how long, beginning with the one it starts with.</summary>
+    private static List<KeyValuePair<int, int>> Frames(byte[] d)
     {
         int first = 0;
         var icons = new List<KeyValuePair<int, int>>();
@@ -282,12 +296,8 @@ internal static class CursorDecoder
         }
 
         Walk(12, Math.Min(d.Length, 8 + Math.Max(0, BitConverter.ToInt32(d, 4))));
-        start = length = 0;
-        if (icons.Count == 0) return false;
-        var icon = icons[first >= 0 && first < icons.Count ? first : 0];
-        start = icon.Key;
-        length = icon.Value;
-        return true;
+        if (first > 0 && first < icons.Count) icons.Insert(0, icons[first]);
+        return icons;
     }
 
     /// <summary>Decodes the smallest image in an ICO/CUR directory that is at least so large, or else the largest.</summary>
