@@ -85,7 +85,8 @@ internal static class Bundle
 
     /// <summary>
     /// Version 2.0.0 had the packs in a folder beside the exe. Deletes the files there that are in here too, byte for
-    /// byte, and the folders that are empty after that. Anything else stays, and so does what a link leads to.
+    /// byte (or, of the notice, a newer one), and the folders that are empty after that. Anything else stays, and so does
+    /// what a link leads to.
     /// </summary>
     public static void TakeOver(DirectoryInfo folder, string inside = "")
     {
@@ -94,7 +95,8 @@ internal static class Bundle
         foreach (var file in folder.GetFiles())
         {
             string path = Path.Combine(AppPaths.BundledDir, inside, file.Name);
-            if (Files.ContainsKey(path) && IsSame(file.FullName, Read(path))) file.Delete();
+            bool notice = inside.Length == 0 && file.Name == "NOTICE.md";
+            if (Files.ContainsKey(path) && (notice || IsSame(file.FullName, Read(path)))) file.Delete();
         }
         if (!folder.EnumerateFileSystemInfos().Any()) folder.Delete();
     }
