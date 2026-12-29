@@ -17,6 +17,11 @@ internal static class Native
     public const int WM_NCMOUSELEAVE = 0x02A2;
     public const int WM_DPICHANGED = 0x02E0;
     public const int WM_SETTINGCHANGE = 0x001A;
+    public const int WM_SETCURSOR = 0x0020;
+    public const int WM_CONTEXTMENU = 0x007B;
+    public const int WM_IME_STARTCOMPOSITION = 0x010D;
+    public const int WM_IME_ENDCOMPOSITION = 0x010E;
+    public const int WM_APP = 0x8000;
 
     public const int HTCLIENT = 1;
     public const int HTCAPTION = 2;
@@ -32,6 +37,7 @@ internal static class Native
     public const int SM_CXPADDEDBORDER = 92;
 
     public const uint SPI_SETCURSORS = 0x0057;
+    public const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
     public const uint SPIF_UPDATEINIFILE = 0x01;
     public const uint SPIF_SENDCHANGE = 0x02;
 
@@ -46,10 +52,31 @@ internal static class Native
 
     public const uint MF_STRING = 0x0000;
     public const uint MF_GRAYED = 0x0001;
-    public const uint MF_CHECKED = 0x0008;
     public const uint MF_SEPARATOR = 0x0800;
     public const uint TPM_RIGHTBUTTON = 0x0002;
     public const uint TPM_RETURNCMD = 0x0100;
+
+    public const uint SRCCOPY = 0x00CC0020;
+    public const uint IMAGE_CURSOR = 2;
+    public const uint LR_LOADFROMFILE = 0x0010;
+    public const int IDC_ARROW = 32512;
+    public const int IDC_IBEAM = 32513;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public short biPlanes, biBitCount;
+        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ICONINFO
+    {
+        public bool fIcon;
+        public int xHotspot, yHotspot;
+        public IntPtr hbmMask, hbmColor;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
@@ -82,8 +109,65 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SystemParametersInfo(uint action, uint param, IntPtr pv, uint winIni);
 
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool ReadSystemParameter(uint action, uint param, out int value, uint winIni);
+
     [DllImport("user32.dll")]
     public static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCursor();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCursor(IntPtr cursor);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr LoadImage(IntPtr instance, string name, uint type, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyCursor(IntPtr cursor);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyIcon(IntPtr icon);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr CreateIconIndirect(ref ICONINFO info);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    public static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    public static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern bool BitBlt(IntPtr to, int x, int y, int width, int height, IntPtr from, int fromX, int fromY, uint how);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -138,25 +222,30 @@ internal static class Native
 
     public static int Build => Environment.OSVersion.Version.Build;
 
+    public static IntPtr WindowUnder(System.Drawing.Point screen) => WindowFromPoint(screen);
+
+    /// <summary>Whether things may move, which people can turn off in Windows' settings.</summary>
+    public static bool AnimationsOn => !ReadSystemParameter(SPI_GETCLIENTAREAANIMATION, 0, out int on, 0) || on != 0;
+
     public static string LoadIndirectString(string source)
     {
         var sb = new StringBuilder(512);
         return SHLoadIndirectString(source, sb, sb.Capacity, IntPtr.Zero) == 0 ? sb.ToString() : null;
     }
 
-    /// <summary>Opts native popup menus and the system menu into the dark theme (Win10 1903+).</summary>
-    public static void EnableDarkMenus()
+    /// <summary>Lets popup menus and the system menu be dark when Windows is (Win10 1903+).</summary>
+    public static void AllowDarkMenus()
     {
         if (Build < 18362) return;
         try
         {
-            SetPreferredAppMode(2); // ForceDark
+            SetPreferredAppMode(1); // AllowDark
             FlushMenuThemes();
         }
         catch { }
     }
 
-    public static void ApplyDarkFrame(IntPtr hwnd, int captionColorRgb)
+    public static void ApplyFrame(IntPtr hwnd, int borderColor, bool caption = false)
     {
         int on = 1;
         try
@@ -169,8 +258,8 @@ internal static class Native
             DwmSetWindowAttribute(hwnd, 19, ref on, 4);
         if (Build >= 22000)
         {
-            int border = captionColorRgb; // COLORREF is 0x00BBGGRR
-            DwmSetWindowAttribute(hwnd, 34, ref border, 4); // DWMWA_BORDER_COLOR
+            DwmSetWindowAttribute(hwnd, 34, ref borderColor, 4); // DWMWA_BORDER_COLOR
+            if (caption) DwmSetWindowAttribute(hwnd, 35, ref borderColor, 4); // DWMWA_CAPTION_COLOR
         }
         else
         {

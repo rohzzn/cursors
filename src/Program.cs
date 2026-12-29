@@ -41,6 +41,8 @@ internal static class Program
             }
         }
 
+        if (args.Length > 1 && args[0] == "--after") Updates.WaitFor(args[1]); // the version this one has just replaced
+
         using var mutex = new Mutex(true, @"Local\Cursors.App.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
@@ -49,7 +51,7 @@ internal static class Program
         }
 
         Shortcuts.Ensure();
-        Native.EnableDarkMenus();
+        Native.AllowDarkMenus();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new MainWindow());

@@ -9,68 +9,59 @@ using System.Windows.Forms;
 
 namespace Cursors;
 
+/// <summary>A place on the sheet: a set of pointers, or the one where people add their own.</summary>
 internal sealed class Card
 {
-    public CursorPack Pack; // null for the "Add pack" card
-    public string Category;
-    public RectangleF Bounds; // content coordinates (unscrolled)
-    public Smooth Hover, Press, Selected, Appear, Peek;
-    public bool Visible; // shown under the current view, filters and search
-    public long HoverStart;
+    public CursorPack Pack; // null for the place to add your own
+    public string Name;     // in small letters
+    public int Index = -1;  // where it is among the ones that are shown, or -1
+    public float Turn;      // how far its sticker lies askew, in radians
+
+    public Sticker Cut;     // null until it has been cut out
+    public float CutFor;    // the scale it was cut for
+    public bool Cutting;
+    public bool Fetch;      // its picture has to come from the internet first
+    public bool Failed;     // there's no picture of it
+    public double ShownAt;  // when it starts to appear
+
+    public float Up, Speed; // how far its corner is up
+    public int[] Peeled;    // how it looks then
 
     public bool IsAdd => Pack == null;
 }
 
-
-
-internal sealed class Section
-{
-    public string Title;
-    public int Count;
-    public RectangleF Bounds; // content coordinates
-}
-
+/// <summary>
+/// The window: a sheet of stickers, one for each set of pointers. This part holds its life from opening to closing,
+/// the library behind it, and what happens when something is picked.
+/// </summary>
 internal sealed partial class MainWindow : Form
 {
-    // Layout metrics in 96-DPI pixels.
-    private const float TitleBarHeight = 48, CaptionButtonWidth = 46, PadX = 24, PadBottom = 28, Gap = 12, MinCardSize = 152,
-        CardRadius = 10, PreviewBox = 72, PeekBox = 20, ButtonHeight = 32, SectionHeaderHeight = 40, SectionGap = 14;
-
-    // The roles revealed under the pointer when a card is hovered.
-    private static readonly int[] PeekRoles = { CursorPack.Hand, CursorPack.IBeam, CursorPack.Wait };
+    private const float LeastWidth = 720, LeastHeight = 520, FirstWidth = 980, FirstHeight = 720;
 
     private int _dpi;
-    private UiFonts _fonts;
+    private Stamps _stamps; // everything that depends on the scale
+    private Pace _pace;
+    private readonly bool _calm = !Native.AnimationsOn;
     private readonly Dictionary<string, string> _settings;
-
-    private PackLibrary _library;
-    private readonly List<Card> _allCards = new();
-    private readonly List<Card> _cards = new(); // visible under the current filter
-    private readonly List<Section> _sections = new();
-    private string _selectedId;
-    private readonly CursorApplier _applier = new();
-
-    private readonly Dictionary<string, CursorPreview> _previewCache = new();
-    private readonly HashSet<CursorPreview> _stalePreviews = new();
-    private readonly HashSet<CursorPack> _peekLoading = new();
-    private int _previewGeneration;
-
-    private int _columns = 1;
-    private float _contentHeight;
-    private Smooth _scroll, _divider;
-
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private long _lastTick;
+    private double _lastTick;
     private Rectangle _normalBounds; // last non-maximized, non-minimized bounds, saved on exit
 
-    private float S => _dpi / 96f;
-    private int TitleBarPx => (int)Math.Round(TitleBarHeight * S);
-    private int ViewportTopPx => TitleBarPx + (int)Math.Round(HeaderHeight * S);
-    private float ViewportTop => ViewportTopPx;
-    private float ViewportHeight => Math.Max(0, ClientSize.Height - ViewportTop);
-    private float MaxScroll => Math.Max(0, _contentHeight - ViewportHeight);
-    private bool HasScroll => MaxScroll > 0.5f;
+    private PackLibrary _library;
+    private readonly List<Card> _all = new();
+    private readonly CursorApplier _applier = new();
+    private string _usedId;    // the one on the mouse, as the window shows it
+    private string _appliedId; // the one Windows has; different while a community set is still on its way
+    private string _wantedId;  // the community set that goes on the mouse as soon as it's here
+    private readonly HashSet<string> _onTheirWay = new();
+
+    /// <summary>Pixels per unit of the design. A very large window is drawn larger instead of holding tiny stickers.</summary>
+    private float S => _stamps.Scale;
+
+    private float Unit => _dpi / 96f;
+    private double Now => _clock.Elapsed.TotalMilliseconds;
+
+    private int Px(float units) => (int)Math.Round(units * S);
 
     public MainWindow()
     {
@@ -78,12 +69,11 @@ internal sealed partial class MainWindow : Form
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Background;
-        ForeColor = Theme.Text;
+        BackColor = Theme.Deep;
+        ForeColor = Color.White;
         AllowDrop = true;
         KeyPreview = true;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer |
-                 ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
         try
         {
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -91,12 +81,11 @@ internal sealed partial class MainWindow : Form
         catch { }
 
         _dpi = DeviceDpi > 0 ? DeviceDpi : 96;
-        _fonts = new UiFonts(S);
-        InitSearch();
+        _stamps = new Stamps(Unit);
         _settings = IniFile.Read(AppPaths.SettingsFile);
-        LoadBrowseSettings();
-        _timer.Tick += (_, _) => OnTick();
         _applier.Completed += OnApplyCompleted;
+        InitStrip();
+        InitSearch();
 
         PackLibrary.SnapshotCurrentOnce();
         ReloadLibrary();
@@ -111,15 +100,29 @@ internal sealed partial class MainWindow : Form
         try
         {
             int dpi = (int)Native.GetDpiForWindow(Handle);
-            if (dpi > 0 && dpi != _dpi) UpdateDpi(dpi);
+            if (dpi > 0) _dpi = dpi;
         }
         catch (EntryPointNotFoundException) { }
 
-        MinimumSize = new Size((int)(720 * S), (int)(520 * S));
-        Native.ApplyDarkFrame(Handle, Native.ToColorRef(Theme.FrameBorder));
+        MinimumSize = new Size((int)(LeastWidth * Unit), (int)(LeastHeight * Unit));
+        Native.ApplyFrame(Handle, Native.ToColorRef(Theme.Deep));
         Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
             Native.SWP_FRAMECHANGED | Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-        StartPreviewLoad();
+        _pace = new Pace(Handle);
+        Fit();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        _pace?.Dispose();
+        _pace = null;
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        LookForUpdate();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -133,11 +136,13 @@ internal sealed partial class MainWindow : Form
     {
         if (disposing)
         {
-            _timer.Dispose();
-            _fonts.Dispose();
-            foreach (var preview in _previewCache.Values.Concat(_stalePreviews).Where(p => p != null).Distinct()) preview.Dispose();
-            foreach (var card in _allCards) DropRolePreviews(card.Pack);
+            _pace?.Dispose();
+            _blink.Dispose();
+            _quiet.Dispose();
+            _stamps.Dispose();
+            _frame?.Dispose();
         }
+        DropPointers();
         base.Dispose(disposing);
     }
 
@@ -145,8 +150,7 @@ internal sealed partial class MainWindow : Form
     {
         base.OnResize(e);
         TrackNormalBounds();
-        LayoutCards();
-        Invalidate();
+        if (IsHandleCreated && !Native.IsIconic(Handle)) Fit();
     }
 
     protected override void OnMove(EventArgs e)
@@ -163,7 +167,7 @@ internal sealed partial class MainWindow : Form
     private void RestoreWindowBounds()
     {
         var area = Screen.PrimaryScreen.WorkingArea;
-        int w = Math.Min(area.Width, (int)(980 * S)), h = Math.Min(area.Height, (int)(720 * S));
+        int w = Math.Min(area.Width, (int)(FirstWidth * Unit)), h = Math.Min(area.Height, (int)(FirstHeight * Unit));
         var bounds = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
 
         if (_settings.TryGetValue("bounds", out var saved))
@@ -189,352 +193,188 @@ internal sealed partial class MainWindow : Form
         var r = WindowState == FormWindowState.Normal ? Bounds : _normalBounds;
         _settings["bounds"] = $"{r.X},{r.Y},{r.Width},{r.Height}";
         _settings["maximized"] = WindowState == FormWindowState.Maximized ? "1" : "0";
-        _settings["selected"] = _selectedId ?? "";
-        SaveBrowseSettings();
+        _settings["selected"] = _appliedId ?? "";
+        foreach (string gone in new[] { "filter", "view", "sort", "filters" }) _settings.Remove(gone); // from before 2.0
         IniFile.Write(AppPaths.SettingsFile, _settings);
     }
 
-    private void UpdateDpi(int dpi)
+    private void ChangeDpi(int dpi)
     {
         _dpi = dpi;
-        var oldFonts = _fonts;
-        _fonts = new UiFonts(S);
-        if (_search != null) _search.Font = _fonts.Label;
-        oldFonts.Dispose();
-        _restoreTextWidth = -1;
-        _titleTextWidth = -1;
-        _textWidths.Clear();
-        if (IsHandleCreated) MinimumSize = new Size((int)(720 * S), (int)(520 * S));
+        DropPointers();
+        if (!IsHandleCreated) return;
+        MinimumSize = new Size((int)(LeastWidth * Unit), (int)(LeastHeight * Unit));
+        Fit();
+    }
 
-        // Keep showing the old previews until sharper ones for the new DPI are ready.
-        foreach (var preview in _previewCache.Values)
-            if (preview != null) _stalePreviews.Add(preview);
-        _previewCache.Clear();
-        foreach (var card in _allCards)
+    /// <summary>Lays everything out for the size the window has now.</summary>
+    private void Fit()
+    {
+        bool large = ClientSize.Width > 1700 * Unit && ClientSize.Height > 900 * Unit;
+        float scale = Unit * (large ? 1.5f : 1);
+        int first = FirstInSight();
+        if (scale != S)
         {
-            DropRolePreviews(card.Pack);
-            if (card.Pack?.Kind == PackKind.Catalog) card.Pack.Preview = null; // fetched again as they come into view
+            _stamps.Dispose();
+            _stamps = new Stamps(scale);
+            FitSearch();
+            foreach (var card in _withCut) LieFlat(card); // they're cut again for the new size, and stay until then
         }
-        _catalogShown.Clear();
-        LayoutCards();
-        if (IsHandleCreated) StartPreviewLoad(reloadAll: true);
+        LayOut();
+        if (first > 0) _scroll.Snap(Clamp(first / _columns * CellHeight * S, 0, MaxScroll));
+        Supply();
         Invalidate();
     }
 
-    // ---- Library, filters and layout -----------------------------------------------------------
-
-    private void ReloadLibrary(ICollection<string> newIds = null)
+    /// <summary>Runs something on the window's thread; false if the window is gone.</summary>
+    private bool Post(Action action)
     {
-        var previous = _allCards.Where(c => c.Pack != null).ToDictionary(c => c.Pack.Id, c => c.Pack);
-        _library = PackLibrary.Load();
-        _selectedId = CursorScheme.FindActive(_library.Packs, _library.WindowsDefault,
-            _selectedId ?? (_settings.TryGetValue("selected", out var s) ? s : null))?.Id;
+        try
+        {
+            if (IsDisposed || !IsHandleCreated) return false;
+            BeginInvoke(action);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
-        var carried = new HashSet<string>();
-        _allCards.Clear();
-        _cardByPack.Clear();
+    // ---- Library -------------------------------------------------------------------------------
+
+    private void ReloadLibrary()
+    {
+        var before = _all.ToDictionary(c => c.Pack.Id);
+        bool first = _library == null;
+        _library = PackLibrary.Load();
+        _all.Clear();
         foreach (var pack in _library.Packs)
         {
-            var card = new Card { Pack = pack, Category = pack.Category };
-            _cardByPack[pack] = card;
-            if (previous.TryGetValue(pack.Id, out var old) && newIds?.Contains(pack.Id) != true)
+            if (!before.TryGetValue(pack.Id, out var card))
             {
-                pack.Preview = old.Preview;
-                pack.RolePreviews = old.RolePreviews;
-                carried.Add(pack.Id);
-                if (pack.Preview != null) card.Appear.Snap(1);
-            }
-            card.Selected.Snap(pack.Id == _selectedId ? 1 : 0);
-            _allCards.Add(card);
-        }
-        foreach (var old in previous.Values)
-            if (!carried.Contains(old.Id)) DropRolePreviews(old);
-
-        var add = new Card { Category = PackLibrary.AddedCategory };
-        add.Appear.Snap(1);
-        _allCards.Add(add);
-
-        BuildNav();
-
-        ApplyFilter(animate: false);
-        if (IsHandleCreated) StartPreviewLoad();
-    }
-
-    private void ApplyFilter(bool animate)
-    {
-        foreach (var card in _cards)
-        {
-            card.Hover.Snap(0);
-            card.Press.Snap(0);
-            card.Peek.Snap(0);
-            card.Visible = false;
-        }
-        _cards.Clear();
-        _cards.AddRange(CardsInView());
-        _viewCount = 0;
-        foreach (var card in _cards)
-        {
-            card.Visible = true;
-            if (!card.IsAdd) _viewCount++;
-        }
-        _hoverIndex = _pressIndex = -1;
-        _focusIndex = Math.Min(_focusIndex, _cards.Count - 1);
-        if (animate) _scroll.Snap(0);
-        LayoutCards();
-        if (animate)
-        {
-            VisibleRange(0, out int first, out int last);
-            for (int i = first; i <= last; i++)
-            {
-                var card = _cards[i];
-                if (!card.IsAdd && card.Pack.Preview == null) continue;
-                card.Appear.Value = 0.3f;
-                card.Appear.Target = 1;
-            }
-            if (IsHandleCreated && ClientRectangle.Contains(PointToClient(MousePosition))) UpdateHover(PointToClient(MousePosition));
-            StartAnimation();
-        }
-        Invalidate();
-    }
-
-    private void LayoutCards()
-    {
-        LayoutNav();
-        LayoutSearch();
-        float s = S, gap = Gap * s, areaLeft = SidebarPx, areaWidth = ClientSize.Width - areaLeft, avail = areaWidth - 2 * PadX * s;
-        _columns = Math.Max(1, (int)((avail + gap) / (MinCardSize * s + gap)));
-        float size = Math.Max(60 * s, (float)Math.Floor((avail - gap * (_columns - 1)) / _columns));
-        float used = size * _columns + gap * (_columns - 1);
-        float left = (float)Math.Round(areaLeft + (areaWidth - used) / 2);
-        _gridLeft = left;
-        _gridRight = left + used;
-
-        _sections.Clear();
-        bool grouped = _view == ViewAll || _view == ViewBuiltIn;
-        float y = grouped ? 0 : 4 * s;
-        for (int start = 0; start < _cards.Count;)
-        {
-            int end = _cards.Count;
-            if (grouped)
-            {
-                end = start + 1;
-                while (end < _cards.Count && _cards[end].Category == _cards[start].Category) end++;
-                if (_sections.Count > 0) y += SectionGap * s;
-                int count = 0;
-                for (int k = start; k < end; k++)
-                    if (!_cards[k].IsAdd) count++;
-                _sections.Add(new Section
+                card = new Card { Turn = TurnOf(pack.Id) };
+                // A community set that has just been downloaded, or removed again, keeps its sticker and its place.
+                if (pack.Url != null && before.Values.FirstOrDefault(c => c.Pack.Url == pack.Url) is Card same)
                 {
-                    Title = _cards[start].Category == PackLibrary.AddedCategory ? "My packs" : _cards[start].Category,
-                    Count = count,
-                    Bounds = new RectangleF(left, y, used, SectionHeaderHeight * s),
-                });
-                y += SectionHeaderHeight * s;
-            }
-            int n = end - start;
-            for (int k = 0; k < n; k++)
-                _cards[start + k].Bounds = new RectangleF((float)Math.Round(left + (k % _columns) * (size + gap)),
-                    (float)Math.Round(y + (k / _columns) * (size + gap)), size, size);
-            int rows = (n + _columns - 1) / _columns;
-            y += rows * size + Math.Max(0, rows - 1) * gap;
-            start = end;
-        }
-        if (!grouped) y += 4 * s;
-        _contentHeight = y + PadBottom * s;
-        _scroll.Target = Clamp(_scroll.Target, 0, MaxScroll);
-        _scroll.Value = Clamp(_scroll.Value, 0, MaxScroll);
-    }
-
-    private RectangleF ScreenRect(RectangleF content) =>
-        new(content.X, content.Y + ViewportTop - _scroll.Value, content.Width, content.Height);
-
-    private RectangleF ScreenRect(Card card) => ScreenRect(card.Bounds);
-
-    // ---- Previews ------------------------------------------------------------------------------
-
-    private void StartPreviewLoad(bool reloadAll = false)
-    {
-        int generation = ++_previewGeneration;
-        ResetCatalogQueue();
-        int box = (int)Math.Round(PreviewBox * S);
-        // Community previews aren't decoded up front; they load as their cards come into view.
-        var packs = _allCards.Where(c => c.Pack != null && c.Pack.Kind != PackKind.Catalog && (reloadAll || c.Pack.Preview == null)).Select(c => c.Pack).ToList();
-
-        ThreadPool.QueueUserWorkItem(_ =>
-        {
-            var decoded = new Dictionary<string, CursorPreview>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pack in packs)
-            {
-                string path = pack.PreviewPath;
-                if (path == null) continue;
-                if (!decoded.TryGetValue(path, out var preview))
-                {
-                    preview = CursorDecoder.CreatePreview(path, box);
-                    decoded[path] = preview;
-                }
-                var result = preview;
-                try
-                {
-                    BeginInvoke((Action)(() => OnPreviewReady(generation, box, path, pack, result)));
-                }
-                catch (InvalidOperationException)
-                {
-                    return; // window closed
+                    card.Turn = same.Turn;
+                    card.Index = same.Index;
+                    card.Cut = same.Cut;
+                    if (card.Cut != null) _withCut.Add(card);
                 }
             }
-            try
-            {
-                BeginInvoke((Action)(() => OnPreviewBatchDone(generation)));
-            }
-            catch (InvalidOperationException) { }
-        });
+            card.Pack = pack;
+            card.Name = pack.Label.ToLowerInvariant();
+            _all.Add(card);
+        }
+        foreach (var card in _all) before.Remove(card.Pack.Id);
+        _withCut.RemoveWhere(c => before.ContainsValue(c));
+
+        if (first || CardOf(_usedId) == null)
+            _usedId = _appliedId = CursorScheme.FindActive(_library.Packs, _library.WindowsDefault,
+                _usedId ?? (_settings.TryGetValue("selected", out var saved) ? saved : null))?.Id;
+        _firstId ??= _usedId;
+        PutInOrder();
+        if (first && UsedCard()?.Pack is CursorPack used && IsMine(used)) _view = View.Mine;
+        Fill(again: !first);
+        if (!first) PointAtMouse();
     }
 
-    private void OnPreviewReady(int generation, int box, string path, CursorPack pack, CursorPreview preview)
-    {
-        string key = box + "|" + path;
-        if (generation != _previewGeneration || box != (int)Math.Round(PreviewBox * S))
-        {
-            if (preview != null && !_previewCache.ContainsValue(preview)) _stalePreviews.Add(preview);
-            return;
-        }
-        if (_previewCache.TryGetValue(key, out var cached))
-        {
-            if (preview != null && preview != cached) _stalePreviews.Add(preview);
-            preview = cached;
-        }
-        else _previewCache[key] = preview;
-        if (preview == null) return;
+    private Card CardOf(string id) => id == null ? null : _all.Find(c => c.Pack.Id == id);
 
-        if (!_cardByPack.TryGetValue(pack, out var card) || pack.Preview == preview) return;
-        if (pack.Preview == null && IsNearView(card))
-        {
-            card.Appear.Value = 0;
-            card.Appear.Target = 1;
-            StartAnimation();
-        }
-        else if (pack.Preview == null)
-        {
-            card.Appear.Snap(1);
-        }
-        pack.Preview = preview;
-        InvalidateCard(card);
-    }
+    private Card UsedCard() => CardOf(_usedId);
 
-    private void OnPreviewBatchDone(int generation)
-    {
-        if (generation != _previewGeneration) return;
-        var inUse = new HashSet<CursorPreview>(_allCards.Where(c => c.Pack?.Preview != null).Select(c => c.Pack.Preview));
-        foreach (var preview in _stalePreviews.ToList())
-        {
-            if (inUse.Contains(preview) || _previewCache.ContainsValue(preview)) continue;
-            preview.Dispose();
-            _stalePreviews.Remove(preview);
-        }
-    }
+    private bool IsUsed(Card card) => !card.IsAdd && card.Pack.Id == _usedId;
 
-    /// <summary>Decodes the small link/text/busy previews the first time a card is hovered.</summary>
-    private void EnsureRolePreviews(Card card)
-    {
-        var pack = card.Pack;
-        if (pack == null || pack.RolePreviews != null || !_peekLoading.Add(pack)) return;
-        int box = (int)Math.Round(PeekBox * S), generation = _previewGeneration;
-        ThreadPool.QueueUserWorkItem(_ =>
-        {
-            var previews = pack.Kind == PackKind.Catalog
-                ? (pack.CatalogPreviews ?? new string[4]).Skip(1).Select(id => CommunityCatalog.FetchImage(id) is string image ? CursorDecoder.CreateImagePreview(image, box) : null).ToArray()
-                : PeekRoles.Select(role => pack.SourcePathFor(role) is string path ? CursorDecoder.CreatePreview(path, box) : null).ToArray();
-            try
-            {
-                BeginInvoke((Action)(() =>
-                {
-                    _peekLoading.Remove(pack);
-                    if (generation != _previewGeneration || pack.RolePreviews != null)
-                    {
-                        foreach (var p in previews) p?.Dispose();
-                        return;
-                    }
-                    pack.RolePreviews = previews;
-                    InvalidateCard(card);
-                    StartAnimation();
-                }));
-            }
-            catch (InvalidOperationException)
-            {
-                foreach (var p in previews) p?.Dispose();
-            }
-        });
-    }
+    // ---- Taking one ----------------------------------------------------------------------------
 
-    private static void DropRolePreviews(CursorPack pack)
-    {
-        if (pack?.RolePreviews == null) return;
-        foreach (var preview in pack.RolePreviews) preview?.Dispose();
-        pack.RolePreviews = null;
-    }
-
-    // ---- Actions -------------------------------------------------------------------------------
-
-    private void Activate(Card card)
+    private void Take(Card card)
     {
         if (card.IsAdd)
         {
             ShowAddMenu(card);
             return;
         }
-        if (card.Pack.Kind == PackKind.Catalog)
+        if (IsUsed(card)) return;
+        Fly(card, UsedCard());
+        _usedId = card.Pack.Id;
+        if (card.Pack.Kind == PackKind.Catalog) Download(card.Pack);
+        else Apply(card.Pack);
+        ShowPointer();
+        Supply();
+    }
+
+    private void Apply(CursorPack pack)
+    {
+        _wantedId = null;
+        _appliedId = pack.Id;
+        _applier.Request(pack, _library.WindowsDefault);
+    }
+
+    /// <summary>Gets a community set from its site. It goes on the mouse if nothing else has been taken by then.</summary>
+    private void Download(CursorPack entry)
+    {
+        _wantedId = entry.Id;
+        if (!_onTheirWay.Add(entry.Id)) return;
+        ThreadPool.QueueUserWorkItem(_ =>
         {
-            DownloadCatalogPack(card);
+            var result = LinkImport.Import(entry.Url, entry.Author);
+            Post(() => OnDownloaded(entry, result));
+        });
+    }
+
+    private void OnDownloaded(CursorPack entry, LinkImportResult result)
+    {
+        _onTheirWay.Remove(entry.Id);
+        bool wanted = _wantedId == entry.Id;
+        string id = result.Import?.AddedIds.FirstOrDefault() ?? result.Import?.ExistingIds.FirstOrDefault();
+        if (id == null)
+        {
+            if (!wanted) return;
+            // It goes back to its place, and the one before comes back to the mouse.
+            _wantedId = null;
+            Fly(CardOf(_appliedId), CardOf(entry.Id));
+            _usedId = _appliedId;
+            ShowPointer();
+            string name = entry.Label.ToLowerInvariant();
+            Say(result.Error == null ? $"there are no pointers in \u201C{name}\u201D"
+                : result.Error == LinkImport.NotFound ? $"\u201C{name}\u201D isn't there any more"
+                : result.Error);
             return;
         }
-        SetSelected(card.Pack.Id);
-        _applier.Request(card.Pack, _library.WindowsDefault);
-    }
-
-    private void RestoreDefault()
-    {
-        var pack = _library.WindowsDefault;
-        SetSelected(pack.Id);
-        _applier.Request(pack, pack);
-        ShowToast("Windows default cursors restored");
-    }
-
-    private void SetSelected(string id)
-    {
-        _selectedId = id;
-        foreach (var card in _allCards)
-        {
-            float target = card.Pack != null && card.Pack.Id == id ? 1 : 0;
-            card.Selected.Target = target;
-            if (!IsNearView(card)) card.Selected.Snap(target);
-        }
-        StartAnimation();
+        if (wanted) _usedId = id;
+        ReloadLibrary();
+        if (wanted && CardOf(id) is Card card) Apply(card.Pack);
     }
 
     private void OnApplyCompleted(CursorPack pack, Exception error)
     {
-        if (error == null || IsDisposed) return;
-        try
+        Post(() =>
         {
-            BeginInvoke((Action)(() => ShowToast($"Couldn't apply “{pack.Label}”")));
-        }
-        catch (InvalidOperationException) { }
+            ShowPointer();
+            if (error != null) Say($"couldn't put \u201C{pack.Label.ToLowerInvariant()}\u201D on your mouse");
+        });
     }
 
-    /// <summary>Keeps the active state honest when cursors change elsewhere (e.g. Windows Settings).</summary>
-    private void RefreshActiveFromSystem()
+    /// <summary>Keeps the window honest when the pointer is changed elsewhere, such as in Windows' settings.</summary>
+    private void RefreshFromWindows()
     {
-        if (!_applier.WaitIdle(0) || _library == null) return;
-        var active = CursorScheme.FindActive(_library.Packs, _library.WindowsDefault, _selectedId);
-        if (active?.Id != _selectedId) SetSelected(active?.Id);
+        if (!_applier.WaitIdle(0) || _wantedId != null) return;
+        string id = CursorScheme.FindActive(_library.Packs, _library.WindowsDefault, _usedId)?.Id;
+        if (id == _usedId) return;
+        _usedId = _appliedId = id;
+        Supply();
+        Invalidate();
     }
+
+    // ---- Adding and removing -------------------------------------------------------------------
 
     private void BrowseForPacks()
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Add cursor packs",
-            Filter = "Cursor packs (*.zip, *.inf, *.cur, *.ani)|*.zip;*.inf;*.cur;*.ani|All files (*.*)|*.*",
+            Title = "add your own",
+            Filter = "pointers (*.zip, *.inf, *.cur, *.ani)|*.zip;*.inf;*.cur;*.ani|all files (*.*)|*.*",
             Multiselect = true,
             RestoreDirectory = true,
         };
@@ -554,66 +394,54 @@ internal sealed partial class MainWindow : Form
             {
                 result = new ImportResult();
             }
-            try
-            {
-                BeginInvoke((Action)(() => OnImported(result)));
-            }
-            catch (InvalidOperationException) { }
+            Post(() => OnImported(result));
         });
     }
 
     private void OnImported(ImportResult result)
     {
-        if (result.AddedIds.Count == 0 && result.ExistingIds.Count == 0)
+        string id = result.AddedIds.FirstOrDefault() ?? result.ExistingIds.FirstOrDefault();
+        if (id == null)
         {
-            ShowToast("No cursor files found");
+            Say("there are no pointers in there");
             return;
         }
-        ReloadLibrary(result.AddedIds);
-        string focusId = result.AddedIds.FirstOrDefault() ?? result.ExistingIds.First();
-        if (_cards.All(c => c.Pack?.Id != focusId)) SetView(ViewAll);
-        int index = _cards.FindIndex(c => c.Pack?.Id == focusId);
-        if (index >= 0) ScrollIntoView(index);
-
-        if (result.AddedIds.Count == 0) ShowToast("Already in your library");
-        else if (result.AddedIds.Count == 1 && index >= 0) ShowToast($"Added “{_cards[index].Pack.Label}”");
-        else ShowToast($"Added {result.AddedIds.Count} cursor packs");
+        ReloadLibrary();
+        Open(View.Mine);
+        if (CardOf(id) is Card card) ScrollIntoView(card.Index);
+        if (result.AddedIds.Count == 0) Say("you already have that one");
     }
 
     private void ShowContextMenu(Card card, Point screen)
     {
         var pack = card.Pack;
-        if (pack == null) return;
         string folder = pack.Folder ?? (pack.PreviewPath is string p ? Path.GetDirectoryName(p) : null);
         bool hasFolder = folder != null && Directory.Exists(folder);
         bool hasUrl = Uri.TryCreate(pack.Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
-        string credit = string.Join(" · ", new[] { pack.Author, pack.License, pack.Downloads > 0 ? CommunityCatalog.FormatDownloads(pack.Downloads) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        string credit = string.Join(" \u00B7 ", new[] { pack.Author, pack.License, pack.Downloads > 0 ? CommunityCatalog.FormatDownloads(pack.Downloads) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
         IntPtr menu = Native.CreatePopupMenu();
         try
         {
-            bool remote = pack.Kind == PackKind.Catalog;
-            Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)1, remote ? "Download and apply" : "Apply");
-            Native.AppendMenu(menu, Native.MF_SEPARATOR, UIntPtr.Zero, null);
-            if (hasUrl) Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)4, pack.Category == CommunityCatalog.Category ? "Visit set page" : "Visit project page");
-            if (!remote) Native.AppendMenu(menu, Native.MF_STRING | (hasFolder ? 0 : Native.MF_GRAYED), (UIntPtr)2, "Open folder");
+            void Add(int id, string text, bool there = true) => Native.AppendMenu(menu, Native.MF_STRING | (there ? 0 : Native.MF_GRAYED), (UIntPtr)id, text);
+            void Line() => Native.AppendMenu(menu, Native.MF_SEPARATOR, UIntPtr.Zero, null);
+            Add(1, "use it", !IsUsed(card));
+            if (hasUrl) Add(4, "open its page");
+            if (hasFolder) Add(2, "open the folder");
             if (pack.Kind == PackKind.Library)
             {
-                Native.AppendMenu(menu, Native.MF_SEPARATOR, UIntPtr.Zero, null);
-                Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)3, "Remove from library");
+                Line();
+                Add(3, "remove");
             }
             if (credit.Length > 0)
             {
-                Native.AppendMenu(menu, Native.MF_SEPARATOR, UIntPtr.Zero, null);
-                Native.AppendMenu(menu, Native.MF_STRING | Native.MF_GRAYED, UIntPtr.Zero, credit.Replace("&", "&&"));
+                Line();
+                Add(0, credit.Replace("&", "&&"), there: false);
             }
-            // A popup menu only dismisses reliably (click outside, Escape) when its owner is the foreground window.
-            Native.SetForegroundWindow(Handle);
-            int command = Native.TrackPopupMenuEx(menu, Native.TPM_RETURNCMD | Native.TPM_RIGHTBUTTON, screen.X, screen.Y, Handle, IntPtr.Zero);
-            switch (command)
+            switch (Track(menu, screen))
             {
                 case 1:
-                    Activate(card);
+                    Take(card);
                     break;
                 case 2:
                     Process.Start("explorer.exe", "\"" + folder + "\"");
@@ -632,15 +460,23 @@ internal sealed partial class MainWindow : Form
         }
     }
 
+    /// <summary>Shows a menu and gives back what was picked, or 0.</summary>
+    private int Track(IntPtr menu, Point screen)
+    {
+        // A menu only goes away reliably (click outside, Escape) when its owner is the foreground window.
+        Native.SetForegroundWindow(Handle);
+        return Native.TrackPopupMenuEx(menu, Native.TPM_RETURNCMD | Native.TPM_RIGHTBUTTON, screen.X, screen.Y, Handle, IntPtr.Zero);
+    }
+
     private void RemovePack(CursorPack pack)
     {
-        if (pack.Id == _selectedId)
+        if (pack.Id == _appliedId)
         {
-            // Switch away first so Windows isn't left pointing at files in the Recycle Bin.
-            SetSelected(_library.WindowsDefault.Id);
-            _applier.Request(_library.WindowsDefault, _library.WindowsDefault);
+            // Another one first, so Windows isn't left pointing at files in the Recycle Bin.
+            if (CardOf(_library.WindowsDefault.Id) is Card plain) Take(plain);
             _applier.WaitIdle(3000);
         }
+        ForgetPointer(pack.Id);
         try
         {
             PackLibrary.Remove(pack);
@@ -651,113 +487,44 @@ internal sealed partial class MainWindow : Form
         }
         catch (Exception)
         {
-            ShowToast($"Couldn't remove “{pack.Label}”");
+            Say($"couldn't remove \u201C{pack.Label.ToLowerInvariant()}\u201D");
             return;
         }
         ReloadLibrary();
-        ShowToast($"Removed “{pack.Label}”");
     }
 
-    private void ScrollIntoView(int index)
+    // ---- Time ----------------------------------------------------------------------------------
+
+    /// <summary>Something is going to move: from now on there's a step for every picture the screen shows.</summary>
+    private void Animate()
     {
-        if (index < 0 || index >= _cards.Count) return;
-        var b = _cards[index].Bounds;
-        float s = S, target = _scroll.Target;
-        float top = b.Y - (_sections.Count > 0 ? SectionHeaderHeight * s : 0);
-        if (top < target) target = top;
-        else if (b.Bottom + PadBottom * s > target + ViewportHeight) target = b.Bottom + PadBottom * s - ViewportHeight;
-        _scroll.Target = Clamp(target, 0, MaxScroll);
-        StartAnimation();
+        if (_pace == null || _pace.Running) return;
+        _lastTick = Now;
+        _pace.Start();
     }
 
-    // ---- Animation -----------------------------------------------------------------------------
-
-    private void StartAnimation()
+    private void Tick()
     {
-        if (_timer.Enabled) return;
-        _lastTick = _clock.ElapsedMilliseconds;
-        _timer.Start();
-    }
-
-    private void OnTick()
-    {
-        long now = _clock.ElapsedMilliseconds;
-        float dt = Math.Min(50, Math.Max(1, now - _lastTick));
+        double now = Now;
+        float dt = (float)Math.Min(50, Math.Max(0.5, now - _lastTick));
         _lastTick = now;
-        bool busy = false;
-        // Cursor animations redraw at most ~30 fps; easing animations still advance every tick.
-        bool frameTick = now / AnimationFrameMs != _animationFrame;
-        if (frameTick) _animationFrame = now / AnimationFrameMs;
-
-        if (_scroll.Step(dt, 60))
-        {
-            busy = true;
-            InvalidateGrid();
-            if (ClientRectangle.Contains(PointToClient(MousePosition)) && !_draggingThumb) UpdateHover(PointToClient(MousePosition));
-        }
-
-        // Only cards on or near the screen animate; the rest are settled when they scroll into view.
-        VisibleRange(ViewportHeight, out int firstCard, out int lastCard);
-        for (int i = firstCard; i <= lastCard; i++)
-        {
-            var card = _cards[i];
-            bool changed = card.Hover.Step(dt, 45) | card.Press.Step(dt, 28) | card.Selected.Step(dt, 55) |
-                           card.Appear.Step(dt, 70) | card.Peek.Step(dt, 70);
-            bool hovered = i == _hoverIndex && card.Pack != null;
-            if (hovered && card.Peek.Target == 0)
-            {
-                // Reveal the other roles only after a short dwell, so sweeping across the grid stays calm.
-                if (now - card.HoverStart >= PeekDelayMs) card.Peek.Target = 1;
-                busy = true;
-            }
-            bool animating = hovered &&
-                             (card.Pack.Preview?.IsAnimated == true || card.Pack.RolePreviews?.Any(p => p?.IsAnimated == true) == true);
-            if (animating) busy = true;
-            if (changed || (animating && frameTick))
-            {
-                busy = true;
-                InvalidateCard(card);
-            }
-        }
-
-        if (StepNav(dt)) busy = true;
-
-        _divider.Target = _scroll.Value > 0.5f ? 1 : 0;
-        if (_divider.Step(dt, 60))
-        {
-            busy = true;
-            Invalidate(new Rectangle(0, ViewportTopPx - 2, ClientSize.Width, 4));
-        }
-
-        if (StepChrome(dt)) busy = true;
-        if (StepCatalog(frameTick)) busy = true;
-
-        if (_dropHover.Step(dt, 50))
-        {
-            busy = true;
-            Invalidate();
-        }
-
-        if (_toastText != null)
-        {
-            busy = true;
-            if (now > _toastUntil) _toastAnim.Target = 0;
-            if (_toastAnim.Step(dt, 60)) InvalidateToast();
-            if (_toastAnim.Value == 0 && _toastAnim.Target == 0) _toastText = null;
-        }
-
-        if (!busy) _timer.Stop();
+        bool busy = StepScroll(dt);
+        busy |= StepStickers(now, dt);
+        busy |= StepFlights(now);
+        busy |= StepStrip(dt);
+        busy |= StepMessage(now, dt);
+        if (!busy) _pace.Stop();
+        Update();
     }
 
-    private void InvalidateCard(Card card)
+    /// <summary>One step of something that fades or glides; at once when nothing is to move.</summary>
+    private bool Step(ref Smooth value, float dt, float tau, float close = 0.002f)
     {
-        var r = Rectangle.Round(ScreenRect(card));
-        r.Inflate((int)(6 * S), (int)(6 * S));
-        r.Intersect(new Rectangle(0, ViewportTopPx, ClientSize.Width, ClientSize.Height - ViewportTopPx));
-        if (!r.IsEmpty) Invalidate(r);
+        if (!_calm) return value.Step(dt, tau, close);
+        if (value.Value == value.Target) return false;
+        value.Snap(value.Target);
+        return true;
     }
 
-    private void InvalidateGrid() => Invalidate(new Rectangle(0, ViewportTopPx - 2, ClientSize.Width, ClientSize.Height - ViewportTopPx + 2));
-
-    private static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
+    private static float Clamp(float v, float least, float most) => v < least ? least : v > most ? most : v;
 }

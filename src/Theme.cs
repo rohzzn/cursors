@@ -1,64 +1,25 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace Cursors;
 
 internal static class Theme
 {
-    public static readonly Color Background = Rgb(0x1C1C1C);
-    public static readonly Color Card = Rgb(0x242424);
-    public static readonly Color CardHover = Rgb(0x2A2A2A);
-    public static readonly Color CardPressed = Rgb(0x272727);
-    public static readonly Color CardSelected = Rgb(0x2A2A2A);
-    public static readonly Color Border = Color.FromArgb(16, 255, 255, 255);
-    public static readonly Color BorderHover = Color.FromArgb(30, 255, 255, 255);
-    public static readonly Color BorderSelected = Rgb(0xD4D4D4);
-    public static readonly Color Text = Rgb(0xE8E8E8);
-    public static readonly Color TextSelected = Rgb(0xFFFFFF);
-    public static readonly Color TextSecondary = Rgb(0x9A9A9A);
-    public static readonly Color TextInactive = Rgb(0x777777);
-    public static readonly Color Badge = Rgb(0xEDEDED);
-    public static readonly Color BadgeGlyph = Rgb(0x1C1C1C);
-    public static readonly Color ButtonFill = Color.FromArgb(12, 255, 255, 255);
-    public static readonly Color ButtonFillHover = Color.FromArgb(22, 255, 255, 255);
-    public static readonly Color ButtonFillPressed = Color.FromArgb(8, 255, 255, 255);
-    public static readonly Color ButtonBorder = Color.FromArgb(18, 255, 255, 255);
-    public static readonly Color CaptionHover = Color.FromArgb(18, 255, 255, 255);
-    public static readonly Color CaptionPressed = Color.FromArgb(10, 255, 255, 255);
-    public static readonly Color CloseHover = Rgb(0xC42B1C);
-    public static readonly Color ClosePressed = Rgb(0xA52618);
-    public static readonly Color Divider = Color.FromArgb(14, 255, 255, 255);
-    public static readonly Color ScrollThumb = Color.FromArgb(44, 255, 255, 255);
-    public static readonly Color ScrollThumbHover = Color.FromArgb(90, 255, 255, 255);
-    public static readonly Color Toast = Rgb(0x2E2E2E);
-    public static readonly Color FrameBorder = Rgb(0x333333);
-    public static readonly Color ChipText = Rgb(0xB4B4B4);
-    public static readonly Color ChipBorder = Color.FromArgb(22, 255, 255, 255);
-    public static readonly Color ChipFillHover = Color.FromArgb(16, 255, 255, 255);
-    public static readonly Color ChipSelected = Rgb(0xE6E6E6);
-    public static readonly Color ChipSelectedText = Rgb(0x1A1A1A);
-    public static readonly Color SectionText = Rgb(0xA6A6A6);
-    public static readonly Color SectionCount = Rgb(0x6A6A6A);
-    public static readonly Color Sidebar = Rgb(0x191919);
-    public static readonly Color NavHover = Color.FromArgb(10, 255, 255, 255);
-    public static readonly Color NavSelected = Color.FromArgb(20, 255, 255, 255);
-    public static readonly Color NavAccent = Rgb(0xE6E6E6);
+    public static readonly Color Deep = Rgb(0x262784), Night = Rgb(0x14154C), Update = Rgb(0xFFD23F), OnUpdate = Rgb(0x2B1A00), Close = Rgb(0xE5383B);
+
+    /// <summary>What shadows on the sheet are made of.</summary>
+    public const int ShadowInk = 0x060832;
 
     public static Color Rgb(int rgb) => Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 
-    public static Color Lerp(Color a, Color b, float t)
-    {
-        t = Math.Max(0, Math.Min(1, t));
-        return Color.FromArgb(
-            (int)Math.Round(a.A + (b.A - a.A) * t),
-            (int)Math.Round(a.R + (b.R - a.R) * t),
-            (int)Math.Round(a.G + (b.G - a.G) * t),
-            (int)Math.Round(a.B + (b.B - a.B) * t));
-    }
-
-    public static Color Fade(Color c, float opacity) =>
-        Color.FromArgb((int)Math.Round(c.A * Math.Max(0, Math.Min(1, opacity))), c.R, c.G, c.B);
+    public static Color White(float alpha) => Color.FromArgb((int)Math.Round(255 * alpha), 255, 255, 255);
 
     public static GraphicsPath RoundedRect(RectangleF r, float radius)
     {
@@ -76,8 +37,6 @@ internal static class Theme
         path.CloseFigure();
         return path;
     }
-
-    public static float EaseOut(float t) => 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
 /// <summary>Critically damped approach toward a target; interruptible and frame-rate independent.</summary>
@@ -86,64 +45,291 @@ internal struct Smooth
     public float Value;
     public float Target;
 
-    public bool Active => Value != Target;
-
     public void Snap(float v) => Value = Target = v;
 
-    public bool Step(float dtMs, float tauMs)
+    public bool Step(float dtMs, float tauMs, float close = 0.002f)
     {
         if (Value == Target) return false;
-        float k = 1f - (float)Math.Exp(-dtMs / tauMs);
-        Value += (Target - Value) * k;
-        if (Math.Abs(Target - Value) < 0.002f) Value = Target;
+        Value += (Target - Value) * (1f - (float)Math.Exp(-dtMs / tauMs));
+        if (Math.Abs(Target - Value) < close) Value = Target;
         return true;
     }
 }
 
-/// <summary>Fonts sized in pixels for the current DPI, with graceful fallbacks for Windows 10.</summary>
-internal sealed class UiFonts : IDisposable
+/// <summary>What a piece of text is for, which decides its size and weight.</summary>
+internal enum Voice
 {
-    public Font Title { get; }
-    public Font Label { get; }
-    public Font Button { get; }
-    public Font Chip { get; }
-    public Font Section { get; }
-    public Font Small { get; }
-    public Font Glyphs { get; }
+    Word,
+    Name,
+    Search,
+}
 
-    public UiFonts(float scale)
+/// <summary>
+/// The letters in the window. Satoshi comes inside the exe when it was there at build time (see fonts\README.md);
+/// without it, and for scripts it doesn't have, Windows' own letters stand in.
+/// </summary>
+internal sealed class Letters : IDisposable
+{
+    private static readonly PrivateFontCollection Own = LoadOwn();
+    private static readonly string[] Windows = { "Segoe UI Variable Display", "Segoe UI" };
+
+    private readonly Font[] _own = new Font[3], _windows = new Font[3];
+
+    public Letters(float scale)
     {
-        Title = Create(16f * scale, FontStyle.Regular, "Segoe UI Variable Display Semib", "Segoe UI Semibold", "Segoe UI");
-        Label = Create(13f * scale, FontStyle.Regular, "Segoe UI Variable Text", "Segoe UI");
-        Button = Create(13f * scale, FontStyle.Regular, "Segoe UI Variable Text", "Segoe UI");
-        Chip = Create(12.5f * scale, FontStyle.Regular, "Segoe UI Variable Text", "Segoe UI");
-        Section = Create(13f * scale, FontStyle.Regular, "Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
-        Small = Create(12f * scale, FontStyle.Regular, "Segoe UI Variable Text", "Segoe UI");
-        Glyphs = Create(10f * scale, FontStyle.Regular, "Segoe Fluent Icons", "Segoe MDL2 Assets", "Marlett");
+        float[] sizes = { 21, 15, 17 };
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            _windows[i] = Create(sizes[i] * scale);
+            _own[i] = CreateOwn(i == (int)Voice.Word ? "Satoshi Black" : "Satoshi", sizes[i] * scale) ?? CreateOwn("Satoshi", sizes[i] * scale);
+        }
     }
 
-    private static Font Create(float px, FontStyle style, params string[] families)
+    public static bool HasOwn => Own.Families.Length > 0;
+
+    public Font For(string text, Voice voice) => _own[(int)voice] is Font own && CanWrite(text) ? own : _windows[(int)voice];
+
+    /// <summary>How much closer together than usual the letters stand, in pixels. Large ones look better that way.</summary>
+    public float Closer(string text, Voice voice)
     {
-        foreach (string name in families)
+        var font = For(text, voice);
+        return font != _own[(int)voice] ? 0 : voice == Voice.Word ? 0.02f * font.Size : voice == Voice.Search ? 0.01f * font.Size : 0;
+    }
+
+    /// <summary>What Satoshi can write, as the first and the last sign of every run.</summary>
+    private static readonly int[] Signs =
+    {
+        0x20, 0x7E, 0xA1, 0xA9, 0xAB, 0xAC, 0xAE, 0xB9, 0xBB, 0x123, 0x126, 0x12B, 0x12E, 0x131, 0x134, 0x137, 0x139, 0x148, 0x14A, 0x14D, 0x150, 0x16B,
+        0x16E, 0x17E, 0x218, 0x21B, 0x2013, 0x2014, 0x2018, 0x201A, 0x201C, 0x201E, 0x2020, 0x2022, 0x2026, 0x2026, 0x20AC, 0x20AC, 0x2122, 0x2122, 0x2190, 0x2199
+    };
+
+    private static bool CanWrite(string text)
+    {
+        foreach (char c in text)
+        {
+            int at = Array.BinarySearch(Signs, (int)c);
+            if (at < 0 && ~at % 2 == 0) return false; // the next one is the start of a run, so this one is in none
+        }
+        return true;
+    }
+
+    private static PrivateFontCollection LoadOwn()
+    {
+        var fonts = new PrivateFontCollection();
+        var assembly = Assembly.GetExecutingAssembly();
+        foreach (string name in assembly.GetManifestResourceNames())
+        {
+            if (!name.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                using var stream = assembly.GetManifestResourceStream(name);
+                var data = new byte[stream.Length];
+                int read = 0;
+                while (read < data.Length) read += stream.Read(data, read, data.Length - read);
+                // Has to stay in memory for as long as the letters are used, so it's never freed.
+                IntPtr kept = Marshal.AllocCoTaskMem(data.Length);
+                Marshal.Copy(data, 0, kept, data.Length);
+                fonts.AddMemoryFont(kept, data.Length);
+            }
+            catch (Exception) { }
+        }
+        return fonts;
+    }
+
+    private static Font CreateOwn(string name, float px)
+    {
+        foreach (var family in Own.Families)
+        {
+            if (family.Name != name) continue;
+            var style = family.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold;
+            return new Font(family, px, style, GraphicsUnit.Pixel);
+        }
+        return null;
+    }
+
+    private static Font Create(float px)
+    {
+        foreach (string name in Windows)
         {
             try
             {
                 using var family = new FontFamily(name);
-                if (family.IsStyleAvailable(style)) return new Font(family, px, style, GraphicsUnit.Pixel);
+                if (family.IsStyleAvailable(FontStyle.Bold)) return new Font(family, px, FontStyle.Bold, GraphicsUnit.Pixel);
             }
             catch (ArgumentException) { }
         }
-        return new Font(SystemFonts.MessageBoxFont.FontFamily, px, style, GraphicsUnit.Pixel);
+        return new Font(SystemFonts.MessageBoxFont.FontFamily, px, FontStyle.Bold, GraphicsUnit.Pixel);
     }
 
     public void Dispose()
     {
-        Title.Dispose();
-        Label.Dispose();
-        Button.Dispose();
-        Chip.Dispose();
-        Section.Dispose();
-        Small.Dispose();
-        Glyphs.Dispose();
+        foreach (var font in _own) font?.Dispose();
+        foreach (var font in _windows) font.Dispose();
+    }
+}
+
+/// <summary>Words and plain shapes for one scale, each drawn once and kept as a small picture.</summary>
+internal sealed class Stamps : IDisposable
+{
+    private const int Most = 300;
+    private static readonly StringFormat Format = new(StringFormat.GenericTypographic) { FormatFlags = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap };
+
+    private readonly Dictionary<string, Layer> _kept = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, float> _widths = new(StringComparer.Ordinal);
+    private readonly Letters _letters;
+    private readonly Bitmap _paper = new(1, 1, PixelFormat.Format32bppPArgb);
+    private readonly Graphics _ruler;
+
+    public readonly float Scale;
+
+    public Stamps(float scale)
+    {
+        Scale = scale;
+        _letters = new Letters(scale);
+        _ruler = Prepared(_paper);
+    }
+
+    private static Graphics Prepared(Bitmap paper)
+    {
+        var g = Graphics.FromImage(paper);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+        return g;
+    }
+
+    /// <summary>Something drawn on see-through paper; the same again for the same key.</summary>
+    public Layer Draw(string key, int width, int height, Action<Graphics> draw)
+    {
+        if (_kept.TryGetValue(key, out var layer)) return layer;
+        if (_kept.Count >= Most) _kept.Clear();
+        return _kept[key] = Make(width, height, draw);
+    }
+
+    public static Layer Make(int width, int height, Action<Graphics> draw)
+    {
+        using var paper = new Bitmap(Math.Max(1, width), Math.Max(1, height), PixelFormat.Format32bppPArgb);
+        using (var g = Prepared(paper)) draw(g);
+        return new Layer { Width = paper.Width, Height = paper.Height, Pixels = Pictures.Read(paper), Opacity = 256 };
+    }
+
+    public Font Font(string text, Voice voice) => _letters.For(text, voice);
+
+    public Layer Pill(int width, int height, Color ink) => Draw("pill " + width + " " + height + " " + ink.ToArgb(), width, height, g =>
+    {
+        using var path = Theme.RoundedRect(new RectangleF(0, 0, width, height), height / 2f);
+        using var brush = new SolidBrush(ink);
+        g.FillPath(brush, path);
+    });
+
+    public float Width(string text, Voice voice)
+    {
+        string key = (int)voice + text;
+        if (_widths.TryGetValue(key, out float width)) return width;
+        if (_widths.Count >= Most) _widths.Clear();
+        float closer = _letters.Closer(text, voice);
+        if (text.Length < 2 || closer == 0) width = text.Length == 0 ? 0 : _ruler.MeasureString(text, _letters.For(text, voice), PointF.Empty, Format).Width - closer;
+        else
+            foreach (char c in text) width += Width(c.ToString(), voice);
+        return _widths[key] = width;
+    }
+
+    /// <summary>Cuts a text off so that it fits.</summary>
+    public string Fit(string text, Voice voice, float width)
+    {
+        if (Width(text, voice) <= width) return text;
+        int least = 0, most = text.Length;
+        while (least < most)
+        {
+            int middle = (least + most + 1) / 2;
+            if (Width(text.Substring(0, middle).TrimEnd() + "\u2026", voice) <= width) least = middle;
+            else most = middle - 1;
+        }
+        // Not between the two halves of an emoji.
+        if (least > 0 && char.IsHighSurrogate(text[least - 1])) least--;
+        return text.Substring(0, least).TrimEnd() + "\u2026";
+    }
+
+    /// <summary>A line of text. It's placed by its left end and the middle of the line.</summary>
+    public Layer Text(string text, Voice voice, Color ink)
+    {
+        var font = _letters.For(text, voice);
+        float tall = LineHeight(font);
+        int room = (int)Math.Ceiling(3 * Scale), half = (int)Math.Ceiling(tall / 2) + 1;
+        var layer = Draw("text " + (int)voice + ink.ToArgb() + text, (int)Math.Ceiling(Width(text, voice)) + 2 * room, 2 * half, g => Write(g, text, voice, ink, room, half - tall / 2));
+        layer.X = -room;
+        layer.Y = -half;
+        return layer;
+    }
+
+    /// <summary>White text with a soft dark glow around it, which reads on any part of the sheet.</summary>
+    public Layer Glowing(string text, Voice voice)
+    {
+        var font = _letters.For(text, voice);
+        float tall = LineHeight(font);
+        int room = (int)Math.Ceiling(14 * Scale), half = (int)Math.Ceiling(tall / 2) + room;
+        string key = "glow " + (int)voice + text;
+        if (!_kept.TryGetValue(key, out var layer))
+        {
+            if (_kept.Count >= Most) _kept.Clear();
+            int w = (int)Math.Ceiling(Width(text, voice)) + 2 * room, h = 2 * half, down = (int)Math.Round(Scale);
+            using var paper = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (var g = Prepared(paper)) Write(g, text, voice, Color.White, room, half - tall / 2);
+            var pixels = Pictures.Read(paper);
+            float[] near = new float[w * h], wide = new float[w * h];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                near[i] = ((uint)pixels[i] >> 24) / 255f;
+                if (i + down * w < wide.Length) wide[i + down * w] = near[i];
+            }
+            Pictures.Blur(near, w, h, 1.5f * Scale);
+            Pictures.Blur(wide, w, h, 4 * Scale);
+            int deep = Theme.Deep.ToArgb() & 0xFFFFFF;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                uint glow = Pictures.Paint(deep, 1 - (1 - 0.75f * near[i]) * (1 - 0.63f * wide[i])), letter = (uint)pixels[i];
+                pixels[i] = (int)Layer.Over(letter, letter >> 24, glow);
+            }
+            _kept[key] = layer = new Layer { Width = w, Height = h, Pixels = pixels, Opacity = 256 };
+        }
+        layer.X = -room;
+        layer.Y = -half;
+        return layer;
+    }
+
+    /// <summary>A part of a longer line, moved to the left by some pixels, for a field that's too narrow for all of it.</summary>
+    public Layer Window(string text, Voice voice, Color ink, int width, int height, float moved)
+    {
+        var font = _letters.For(text, voice);
+        return Draw("part " + (int)voice + ink.ToArgb() + " " + width + " " + moved + " " + text, width, height, g => Write(g, text, voice, ink, -moved, (height - LineHeight(font)) / 2));
+    }
+
+    private static float LineHeight(Font font)
+    {
+        var family = font.FontFamily;
+        return font.Size * (family.GetCellAscent(font.Style) + family.GetCellDescent(font.Style)) / family.GetEmHeight(font.Style);
+    }
+
+    private void Write(Graphics g, string text, Voice voice, Color ink, float x, float y)
+    {
+        var font = _letters.For(text, voice);
+        using var brush = new SolidBrush(ink);
+        if (_letters.Closer(text, voice) == 0)
+        {
+            g.DrawString(text, font, brush, x, y, Format);
+            return;
+        }
+        foreach (char c in text)
+        {
+            g.DrawString(c.ToString(), font, brush, x, y, Format);
+            x += Width(c.ToString(), voice);
+        }
+    }
+
+    public void Dispose()
+    {
+        _ruler.Dispose();
+        _paper.Dispose();
+        _letters.Dispose();
     }
 }

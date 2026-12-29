@@ -2,6 +2,25 @@
 
 All notable changes to Cursors are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - Unreleased
+
+### Added
+
+- **Try before you pick.** The mouse wears the pointer of the pack it's over, and takes it off again when it moves on.
+- **Updates in one click.** Once a day Cursors asks GitHub for a newer version. If there is one, a yellow **update** key appears, and a click downloads, checks and installs it. `updates=0` in `settings.ini` turns the daily look off.
+
+### Changed
+
+- **A new window.** Packs are stickers on a blue sheet instead of cards in a dark list. There are three pages, **built in**, **community** and **mine**, and a search. The window opens with the pack you're using near the front and the most colorful ones next to it.
+- **Search looks everywhere.** It goes through the built-in packs, the community sets and your own at once, whichever page is open, and matching names come first.
+- **Community sets go on right away.** A set you click is on your mouse in this window while it downloads.
+- **Your own packs start with the newest.**
+
+### Removed
+
+- **Sidebar, sort and filters.** The pages and the search take their place.
+- **Restore default.** The Windows cursors are the very first pack under **built in**, and `Cursors.exe --restore` still works.
+
 ## [1.2.0] - 2026-09-15
 
 ### Added

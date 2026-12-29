@@ -25,7 +25,7 @@ internal sealed class ImportDetails
 }
 
 /// <summary>
-/// The library shown in the grid: the Windows styles, installed user schemes, packs imported into
+/// The library shown on the sheet: the Windows styles, installed user schemes, packs imported into
 /// %LOCALAPPDATA%\Cursors\Packs, and a snapshot of whatever was active before the app was first used.
 /// </summary>
 internal sealed class PackLibrary
@@ -174,7 +174,7 @@ internal sealed class PackLibrary
         {
             if (!TryWindowsStyle(pack.Values[CursorPack.Arrow], out string style, out int rank)) continue;
             if (style == "aero_arrow" && rank == 0) windowsDefault = pack;
-            // Size variants are redundant with Windows' own pointer size setting, so show one card per style.
+            // Size variants are redundant with Windows' own pointer size setting, so show one per style.
             if (!styles.TryGetValue(style, out var current) || rank < current.Value)
                 styles[style] = new KeyValuePair<CursorPack, int>(pack, rank);
         }
@@ -273,7 +273,7 @@ internal sealed class PackLibrary
         string preview = pack.PreviewPath;
         if (preview == null) return;
 
-        // Only show the snapshot when no other card already represents those exact cursors.
+        // Only show the snapshot when no other pack already represents those exact cursors.
         var mine = Enumerable.Range(0, CursorPack.RoleCount)
             .Select(i => CursorScheme.Normalize(CursorScheme.Effective(pack, fallback, i))).ToArray();
         foreach (var other in packs)
@@ -317,11 +317,7 @@ internal sealed class PackLibrary
             pack.Category = entry.Category;
             pack.Order = entry.Order;
             pack.Downloads = entry.Downloads;
-            pack.CatalogPreviews = entry.CatalogPreviews;
-            pack.CatalogCursors = entry.CatalogCursors;
-            pack.CatalogRoles = entry.CatalogRoles;
-            pack.CatalogAnimated = entry.CatalogAnimated;
-            pack.TopRated = entry.TopRated;
+            pack.CatalogPicture = entry.CatalogPicture;
             if (entry.Author != null) pack.Author = entry.Author;
         }
     }
@@ -341,7 +337,7 @@ internal sealed class PackLibrary
     private static CursorPack ReadLibraryPack(string dir)
     {
         string folderName = Path.GetFileName(dir);
-        var pack = new CursorPack { Id = "lib:" + folderName, Kind = PackKind.Library, Folder = dir, Category = AddedCategory };
+        var pack = new CursorPack { Id = "lib:" + folderName, Kind = PackKind.Library, Folder = dir, Category = AddedCategory, Added = Directory.GetCreationTimeUtc(dir) };
         string ini = Path.Combine(dir, PackIni);
         try
         {

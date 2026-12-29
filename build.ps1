@@ -35,14 +35,17 @@ $out = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $refs = 'mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms',
-        'System.IO.Compression', 'System.IO.Compression.FileSystem', 'Microsoft.VisualBasic' |
+        'System.IO.Compression', 'System.IO.Compression.FileSystem', 'System.Web.Extensions', 'Microsoft.VisualBasic' |
         ForEach-Object { "/r:$fw\$_.dll" }
 $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object FullName
+# The letters go into the exe when they're there (see fonts\README.md). Without them it uses Windows' own.
+$fonts = @(Get-ChildItem (Join-Path $root 'fonts') -Filter *.ttf | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
+if (-not $fonts) { Write-Warning 'No font in fonts\, so this build uses Segoe UI (see fonts\README.md).' }
 
-& $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:anycpu /optimize+ /debug- /deterministic+ `
+& $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:anycpu /optimize+ /debug- /deterministic+ /unsafe+ `
     /langversion:latest /warn:4 /nowarn:1591 `
     "/out:$out\Cursors.exe" "/win32manifest:$root\app.manifest" "/win32icon:$icon" `
-    @refs @sources
+    @refs @fonts @sources
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 
 $size = [math]::Round((Get-Item "$out\Cursors.exe").Length / 1KB)

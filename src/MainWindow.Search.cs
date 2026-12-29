@@ -1,221 +1,259 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Globalization;
-using System.Runtime.InteropServices;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Cursors;
 
-/// <summary>Title-bar search box that filters the library by pack name, style or author as you type.</summary>
+/// <summary>
+/// The search field, which looks everywhere at once: built in, mine and the community. Behind it is a real text box
+/// for the keys, the clipboard and typing in other scripts. It stays out of sight, because a text box can't be
+/// see-through; the window draws what's in it.
+/// </summary>
 internal sealed partial class MainWindow
 {
-    private const float SearchMaxWidth = 240, SearchMinWidth = 120, SearchHeight = 32;
-    private const int EM_SETCUEBANNER = 0x1501;
-    private static readonly Color SearchFill = Theme.Rgb(0x262626);
+    private const float SignSize = 17, BeforeText = 25;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, string lParam);
+    private sealed class SearchBox : TextBox
+    {
+        /// <summary>Another place for the caret, or something else is marked.</summary>
+        public event Action Moved;
 
-    private TextBox _search;
-    private string _query = "";
+        /// <summary>A word is being put together, in Japanese for example. Only the real text box can show that.</summary>
+        public event Action<bool> Composing;
+
+        private int _start, _length;
+        private bool _looking;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_IME_STARTCOMPOSITION) Composing?.Invoke(true);
+            base.WndProc(ref m);
+            if (m.Msg == Native.WM_IME_ENDCOMPOSITION) Composing?.Invoke(false);
+            if (_looking || !IsHandleCreated) return;
+            _looking = true;
+            int start = SelectionStart, length = SelectionLength;
+            _looking = false;
+            if (start == _start && length == _length) return;
+            _start = start;
+            _length = length;
+            Moved?.Invoke();
+        }
+    }
+
+    private readonly SearchBox _search = new() { BorderStyle = BorderStyle.None, BackColor = Theme.Deep, ForeColor = Color.White, TabStop = false };
+    private readonly Timer _blink = new();
     private string[] _queryWords = Array.Empty<string>();
-    private int _titleTextWidth = -1;
-    private Smooth _searchFocus, _searchClearHover;
+    private bool _composing, _caretSeen, _marking, _overField;
+    private int _caret, _markFrom;  // counted in characters
+    private float _moved;           // how far a text that's too long is moved to the left
 
     private void InitSearch()
     {
-        // A real edit control keeps caret, selection, IME and clipboard behaviour native; the frame around it is drawn.
-        _search = new TextBox
-        {
-            BorderStyle = BorderStyle.None,
-            BackColor = SearchFill,
-            ForeColor = Theme.Text,
-            Font = _fonts.Label,
-            TabStop = false,
-        };
-        _search.HandleCreated += (_, _) => SendMessage(_search.Handle, EM_SETCUEBANNER, (IntPtr)1, "Search packs");
+        FitSearch();
         _search.TextChanged += (_, _) => OnSearchChanged();
+        _search.Moved += OnCaretMoved;
+        _search.Composing += on =>
+        {
+            _composing = on;
+            PlaceSearch();
+            InvalidateField();
+        };
         _search.GotFocus += (_, _) =>
         {
-            _searchFocus.Target = 1;
-            if (_keyboardFocus) InvalidateGrid();
-            _keyboardFocus = false;
-            StartAnimation();
+            HideFocus();
+            OnCaretMoved();
         };
         _search.LostFocus += (_, _) =>
         {
-            _searchFocus.Target = 0;
-            StartAnimation();
+            _blink.Stop();
+            _caretSeen = false;
+            InvalidateField();
+        };
+        _blink.Tick += (_, _) =>
+        {
+            _caretSeen = !_caretSeen;
+            InvalidateField();
         };
         Controls.Add(_search);
     }
 
-    private int TitleTextWidth()
+    private void FitSearch()
     {
-        if (_titleTextWidth < 0)
-            _titleTextWidth = TextRenderer.MeasureText("Cursors", _fonts.Title, Size.Empty, TextFormatFlags.NoPadding).Width;
-        return _titleTextWidth;
+        var before = _search.Font;
+        _search.Font = new Font("Segoe UI", 17 * S, FontStyle.Bold, GraphicsUnit.Pixel);
+        if (before != DefaultFont && before != Font) before.Dispose();
     }
 
-    /// <summary>Right-aligned next to Restore default; shrinks on narrow windows and hides below its minimum width.</summary>
-    private Rectangle SearchRect()
+    /// <summary>The part of the field that the text has.</summary>
+    private Rectangle TextPlace
     {
-        float s = S;
-        int h = (int)Math.Round(SearchHeight * s);
-        int left = (int)Math.Round(PadX * s) + TitleTextWidth() + (int)Math.Round(20 * s);
-        int right = RestoreButtonRect().X - (int)Math.Round(8 * s);
-        int w = Math.Min((int)Math.Round(SearchMaxWidth * s), right - left);
-        return w < SearchMinWidth * s ? Rectangle.Empty : new Rectangle(right - w, (TitleBarPx - h) / 2, w, h);
+        get
+        {
+            int left = _field.X + Px(KeyPadding + BeforeText);
+            return new Rectangle(left, _field.Y, _field.Right - Px(KeyPadding) - left, _field.Height);
+        }
     }
 
-    private Rectangle SearchClearRect()
+    private void PlaceSearch()
     {
-        var r = SearchRect();
-        int w = (int)Math.Round(30 * S);
-        return r.IsEmpty ? Rectangle.Empty : new Rectangle(r.Right - w, r.Y, w, r.Height);
+        var place = TextPlace;
+        int tall = _search.PreferredHeight;
+        _search.Bounds = new Rectangle(_composing ? place.X : -20000, place.Y + (place.Height - tall) / 2, place.Width, tall);
     }
 
-    private void LayoutSearch()
+    private void InvalidateField() => Invalidate(_field);
+
+    private float XOf(int characters) => _stamps.Width(_search.Text.Substring(0, Math.Min(characters, _search.TextLength)), Voice.Search);
+
+    private int CharacterAt(int x)
     {
-        if (_search == null) return;
-        var r = SearchRect();
-        _search.Visible = !r.IsEmpty;
-        if (r.IsEmpty) return;
-        int left = (int)Math.Round(32 * S), right = (int)Math.Round(30 * S);
-        int height = _search.PreferredHeight;
-        _search.Bounds = new Rectangle(r.X + left, r.Y + (r.Height - height) / 2, Math.Max(10, r.Width - left - right), height);
+        float along = x - TextPlace.X + _moved;
+        int at = 0;
+        while (at < _search.TextLength && (XOf(at) + XOf(at + 1)) / 2 < along) at++;
+        return at;
     }
 
-    private void DrawSearchBox(Graphics g)
+    private void OnCaretMoved()
     {
-        var r = SearchRect();
-        if (r.IsEmpty) return;
-        float s = S, focus = _searchFocus.Value;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.None;
-        using (var path = Theme.RoundedRect(r, 6 * s))
-        using (var brush = new SolidBrush(SearchFill))
-            g.FillPath(brush, path);
-        using (var path = Theme.RoundedRect(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 6 * s))
-        using (var pen = new Pen(Theme.Lerp(Theme.ButtonBorder, Color.FromArgb(80, 255, 255, 255), focus), 1f))
-            g.DrawPath(pen, path);
+        int start = _search.SelectionStart, end = start + _search.SelectionLength;
+        // The end that moves is the one that isn't where the marking began.
+        if (start == end) _markFrom = start;
+        _caret = start == _markFrom ? end : start;
+        float x = XOf(_caret), room = TextPlace.Width - 2 * S;
+        _moved = Clamp(Clamp(_moved, x - room, x), 0, Math.Max(0, XOf(_search.TextLength) - room));
 
-        const TextFormatFlags glyph = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-        var iconColor = Theme.Lerp(Theme.TextSecondary, Theme.Text, focus);
-        TextRenderer.DrawText(g, "", _fonts.Glyphs, new Rectangle(r.X, r.Y, (int)Math.Round(32 * s), r.Height), iconColor, SearchFill, glyph);
-        if (_query.Length > 0)
-            TextRenderer.DrawText(g, "", _fonts.Glyphs, SearchClearRect(),
-                Theme.Lerp(Theme.TextSecondary, Theme.Text, _searchClearHover.Value), SearchFill, glyph);
-    }
-
-    private bool StepSearch(float dt)
-    {
-        if (!(_searchFocus.Step(dt, 45) | _searchClearHover.Step(dt, 45))) return false;
-        var r = SearchRect();
-        r.Inflate(2, 2);
-        Invalidate(r);
-        return true;
+        _caretSeen = _search.Focused;
+        _blink.Stop();
+        int pace = SystemInformation.CaretBlinkTime;
+        if (_caretSeen && pace > 0)
+        {
+            _blink.Interval = pace;
+            _blink.Start();
+        }
+        InvalidateField();
     }
 
     private void OnSearchChanged()
     {
-        string query = _search.Text.Trim();
-        if (query == _query) return;
-        _query = query;
-        _queryWords = SearchText.Words(query);
+        OnCaretMoved();
+        var words = SearchText.Words(_search.Text);
+        if (string.Join(" ", words) == string.Join(" ", _queryWords)) return;
+        _queryWords = words;
+        _focus = -1;
         _scroll.Snap(0);
-        ApplyFilter(animate: false);
+        InvalidateStrip();
+        Fill();
+        PointAtMouse();
     }
 
-    /// <summary>Every word must appear in the name, style or author; case and accents are ignored.</summary>
-    private bool MatchesSearch(Card card)
-    {
-        if (_queryWords.Length == 0) return true;
-        if (card.IsAdd) return false;
-        string text = card.Pack.SearchKey;
-        foreach (string word in _queryWords)
-            if (text.IndexOf(word, StringComparison.Ordinal) < 0) return false;
-        return true;
-    }
+    /// <summary>
+    /// What was searched for, with the ones that have it in their name first. Every word has to be in the name, the style
+    /// or the maker's name; case and accents don't matter.
+    /// </summary>
+    private IEnumerable<Card> Found(List<Card> cards) =>
+        cards.Where(c => !c.IsAdd && _queryWords.All(word => c.Pack.SearchKey.IndexOf(word, StringComparison.Ordinal) >= 0))
+            .OrderByDescending(c => _queryWords.All(word => c.Pack.SearchKey.IndexOf(word, 0, c.Pack.NameInKey, StringComparison.Ordinal) >= 0));
 
-    private void FocusSearch()
+    private void EnterSearch()
     {
-        if (_search == null || !_search.Visible) return;
         _search.Focus();
         _search.SelectAll();
     }
 
     private void LeaveSearch()
     {
+        if (!_search.Focused) return;
         ActiveControl = null;
         Focus();
-    }
-
-    /// <summary>Search shortcuts, and keeps arrow/Home/End/Space for the text box while it has focus.</summary>
-    private bool ProcessSearchKey(ref Message msg, Keys keyData, out bool handled)
-    {
-        handled = false;
-        if (_search == null) return false;
-        if (keyData == (Keys.Control | Keys.F))
-        {
-            FocusSearch();
-            return handled = true;
-        }
-        if (!_search.Focused) return false;
-        switch (keyData)
-        {
-            case Keys.Escape:
-                if (_search.TextLength > 0) _search.Clear();
-                else LeaveSearch();
-                return handled = true;
-            case Keys.Enter:
-            case Keys.Down:
-                if (_cards.Count > 0)
-                {
-                    LeaveSearch();
-                    SetFocus(0);
-                }
-                return handled = true;
-            case Keys.Control | Keys.Tab:
-            case Keys.Control | Keys.Shift | Keys.Tab:
-            case Keys.Control | Keys.O:
-            case Keys.F5:
-                return false;
-            default:
-                return true; // let the text box have it
-        }
     }
 
     /// <summary>Typing anywhere in the window starts a search.</summary>
     protected override void OnKeyPress(KeyPressEventArgs e)
     {
         base.OnKeyPress(e);
-        if (e.Handled || _search == null || _search.Focused || !_search.Visible) return;
-        if (char.IsControl(e.KeyChar) || char.IsWhiteSpace(e.KeyChar)) return;
+        if (e.Handled || _search.Focused || char.IsControl(e.KeyChar) || char.IsWhiteSpace(e.KeyChar)) return;
         _search.Focus();
-        _search.Text += e.KeyChar;
         _search.SelectionStart = _search.TextLength;
+        _search.SelectedText = e.KeyChar.ToString();
         e.Handled = true;
     }
 
-    private void DrawEmptyState(Graphics g)
+    /// <summary>Takes out the word before the caret, which old text boxes can't do.</summary>
+    private void RubOutWord()
+    {
+        if (_search.SelectionLength == 0)
+        {
+            string text = _search.Text;
+            int end = _search.SelectionStart, start = end;
+            while (start > 0 && char.IsWhiteSpace(text[start - 1])) start--;
+            while (start > 0 && !char.IsWhiteSpace(text[start - 1])) start--;
+            _search.Select(start, end - start);
+        }
+        _search.SelectedText = "";
+    }
+
+    // ---- With the mouse ------------------------------------------------------------------------
+
+    private void MarkFrom(Point p, int clicks)
+    {
+        if (!_search.Focused) _search.Focus();
+        if (clicks > 1)
+        {
+            _search.SelectAll();
+            return;
+        }
+        if ((ModifierKeys & Keys.Shift) == 0) _markFrom = CharacterAt(p.X);
+        _marking = true;
+        MarkTo(p);
+    }
+
+    private void MarkTo(Point p)
+    {
+        int at = CharacterAt(p.X);
+        _search.Select(Math.Min(at, _markFrom), Math.Abs(at - _markFrom));
+        OnCaretMoved();
+    }
+
+    // ---- Drawing -------------------------------------------------------------------------------
+
+    private void PutField()
     {
         float s = S;
-        const TextFormatFlags centered = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-        int left = SidebarPx + (int)Math.Round(PadX * s);
-        var title = new Rectangle(left, ViewportTopPx + (int)Math.Round(70 * s),
-            ClientSize.Width - left - (int)Math.Round(PadX * s), (int)Math.Round(28 * s));
-        bool filtered = ActiveFilterCount > 0 && ViewHasCommunity;
-        string heading = _query.Length > 0 ? $"No packs match “{_query}”" : filtered ? "No sets match these filters" : "Nothing here yet";
-        TextRenderer.DrawText(g, heading, _fonts.Title, title, Theme.Text, centered);
-        var hint = new Rectangle(title.X, title.Bottom + (int)Math.Round(6 * s), title.Width, (int)Math.Round(22 * s));
-        string tip = _query.Length > 0 && filtered ? "Try turning filters off, or another name, style or author"
-            : _query.Length > 0 && _view != ViewAll ? "Try All packs, or another name, style or author"
-            : _query.Length > 0 ? "Try a pack name, style or author"
-            : filtered ? "Turn some filters off to see more sets"
-            : "Packs you add appear here";
-        TextRenderer.DrawText(g, tip, _fonts.Label, hint, Theme.TextSecondary, centered);
+        Put(_onTop, _stamps.Pill(_field.Width, _field.Height, Theme.White(0.16f)).At(_field.X, _field.Y));
+        int size = Px(SignSize + 2);
+        var sign = _stamps.Draw("search sign", size, size, g =>
+        {
+            float k = SignSize / 18 * s;
+            g.TranslateTransform(s, s);
+            using var pen = new Pen(Color.White, 2.6f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawEllipse(pen, 2 * k, 2 * k, 11 * k, 11 * k);
+            g.DrawLine(pen, 12 * k, 12 * k, 16 * k, 16 * k);
+        });
+        Put(_onTop, sign.At(_field.X + KeyPadding * s - s, _field.Y + (_field.Height - size) / 2f));
+        if (_composing) return;
+
+        var place = TextPlace;
+        string text = _search.Text;
+        if (text.Length == 0) Put(_onTop, _stamps.Text("search", Voice.Search, Theme.White(0.86f)).At(place.X, place.Y + place.Height / 2f));
+        if (_search.Focused && _search.SelectionLength > 0)
+        {
+            float from = Clamp(XOf(_search.SelectionStart) - _moved, 0, place.Width), to = Clamp(XOf(_search.SelectionStart + _search.SelectionLength) - _moved, 0, place.Width);
+            int wide = (int)Math.Ceiling(to - from), high = Px(24);
+            var mark = _stamps.Draw("marked " + wide, wide, high, g => g.Clear(Theme.White(0.3f)));
+            Put(_onTop, mark.At(place.X + from, place.Y + (place.Height - high) / 2f));
+        }
+        if (text.Length > 0)
+        {
+            int more = Px(2); // for letters that reach out to the left
+            Put(_onTop, _stamps.Window(text, Voice.Search, Color.White, place.Width + 2 * more, place.Height, _moved - more).At(place.X - more, place.Y));
+        }
+        if (_caretSeen && _search.SelectionLength == 0)
+        {
+            int high = Px(20), wide = Math.Max(1, Px(2));
+            Put(_onTop, _stamps.Pill(wide, high, Color.White).At(place.X + XOf(_caret) - _moved, place.Y + (place.Height - high) / 2f));
+        }
     }
 }

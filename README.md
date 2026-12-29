@@ -6,33 +6,33 @@
 
 **One-click cursor packs for Windows**
 
-A small, native app with 60 built-in cursor styles and 11,548 community cursor sets. Click a card and your whole pointer scheme changes instantly.
+A small, native app with 60 built-in cursor styles and 11,548 community cursor sets. Point at one to try it, and click it to keep it.
 
 [![Latest release](https://img.shields.io/github/v/release/rohzzn/cursors?label=download&color=2b2b2b)](https://github.com/rohzzn/cursors/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2b2b2b)
 ![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-2b2b2b)
-![App size](https://img.shields.io/badge/app-184%20KB-2b2b2b)
+![App size](https://img.shields.io/badge/app-340%20KB-2b2b2b)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b2b2b)](LICENSE)
 
 <br>
 
-<img src="docs/screenshot-library.png" alt="The Cursors window showing the Windows and Minimal cursor packs" width="880">
+<img src="docs/cursors.gif" alt="The Cursors window, a blue sheet full of pointer stickers. The mouse wears each pointer it goes over, a click takes the sticker off the sheet, and typing neon finds more of them." width="880">
 
 </div>
 
 ## Highlights
 
-- **One click, the whole scheme.** Every card sets all 17 cursor types Windows defines: normal, link, text, busy, working, the four resizes, move, unavailable, precision, help, handwriting, alternate, location and person.
+- **Try before you pick.** Point at a sticker and your mouse wears that pointer. Move on and it's gone again.
+- **One click, the whole scheme.** Every pack sets all 17 cursor types Windows defines: normal, link, text, busy, working, the four resizes, move, unavailable, precision, help, handwriting, alternate, location and person.
 - **60 packs out of the box.** Minimal, macOS-style, retro, pixel and gaming, neon, glass, cute and animated styles, each with credits and a license.
-- **11,548 community sets.** Every cursor set on [rw-designer.com](https://www.rw-designer.com/cursor-library) that downloads as one file is in the **Community** section: 142 Minecraft sets, 106 Mario, 71 RuneScape, 70 Pokémon, 57 Sonic and thousands more. Previews load as you scroll, and one click downloads and applies a set.
-- **Previews.** Large previews of every pack, with animated cursors playing and each pack's link, text and busy cursors fading in when you hover.
-- **Search.** Start typing to find a pack by name, style or author.
-- **Browse, sort and filter.** A sidebar takes you to all packs, the built-in ones, Community, your own packs or a single style. Community sets sort by downloads, rating or name, and filter to full sets, animated sets, top-rated sets or open licenses.
+- **11,548 community sets.** Every cursor set on [rw-designer.com](https://www.rw-designer.com/cursor-library) that downloads as one file is under **community**: 142 Minecraft sets, 106 Mario, 71 RuneScape, 70 Pokémon, 57 Sonic and thousands more. Pictures load as you scroll, and one click downloads and applies a set.
+- **Search.** Start typing to look through all of them at once, by name, style or author.
 - **Your own packs.** Drop a `.zip`, an `install.inf` or loose `.cur`/`.ani` files onto the window. Roles are detected automatically, including from `install.inf` files that list them out of order.
 - **Import from a link.** Paste or drag in a link to a cursor set page, such as one on [rw-designer.com](https://www.rw-designer.com/cursor-library), and Cursors downloads that set into your library with its name, license and source.
 - **Stays applied.** Your choice survives restarts using the same settings as Mouse Properties. No startup entry, no background process.
-- **Light and native.** A single 184 KB exe that opens in well under a second and uses no CPU while idle. It has a dark title bar with Windows 11 snap layouts and handles per-monitor DPI.
-- **Private.** No account and no telemetry. Cursors only goes online to show Community previews and to download a set or link you pick.
+- **Light and native.** A single 340 KB exe that opens in well under a second and uses no CPU while nothing moves. It has Windows 11 snap layouts and handles per-monitor DPI.
+- **Updates in one click.** When there's a newer version, a yellow **update** key appears next to the pages. Click it and you have it.
+- **Private.** No account and no telemetry. Cursors only goes online to load community pictures, to download a set or link you pick, and once a day to ask GitHub if there's a newer version, which [you can turn off](#updates).
 
 ## Download
 
@@ -43,21 +43,6 @@ A small, native app with 60 built-in cursor styles and 11,548 community cursor s
 **If you see "Windows protected your PC":** the app isn't code-signed yet, so SmartScreen may warn on first launch. Choose **More info → Run anyway**. Each release lists the zip's SHA-256 so you can check your download.
 
 **Requirements:** Windows 10 or 11 with .NET Framework 4.8, which is built into Windows 10 (version 1903 and later) and Windows 11. Cursors was developed and tested on Windows 11.
-
-## Screenshots
-
-<table>
-  <tr>
-    <td><img src="docs/screenshot-neon.png" alt="Neon category, with a pack's link, text and busy cursors shown on hover"></td>
-    <td><img src="docs/screenshot-cute.png" alt="Cute category with Banana, Toon, Catppuccin and Comix packs"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Hover a card to see more of the pack</sub></td>
-    <td align="center"><sub>Browse the built-in styles from the sidebar</sub></td>
-  </tr>
-</table>
-
-<p align="center"><img src="docs/screenshot-community.png" alt="The Community section, showing popular cursor sets from rw-designer.com with a set's link, text and busy cursors on hover" width="880"><br><sub>11,548 community sets, with sort, filters and previews that load as you scroll</sub></p>
 
 ## The library
 
@@ -82,35 +67,35 @@ Every pack was checked before it was included:
 - **Contact sheets:** a sheet of every role was reviewed by eye.
 - **Real apply:** each pack was applied for real, confirming Windows loaded all 17 cursors.
 
-Packs with unclear licensing, such as Figma, Minecraft and other game or brand cursors, were left out of the bundled library on purpose. Popular fan-made game sets are in the [Community](#community-sets) section instead, downloaded from rw-designer.com when you pick one.
+Packs with unclear licensing, such as Figma, Minecraft and other game or brand cursors, were left out of the bundled library on purpose. Popular fan-made game sets are under [community](#community-sets) instead, downloaded from rw-designer.com when you pick one.
 
 ## Using Cursors
 
 | To… | Do this |
 | --- | --- |
-| Apply a pack | Click its card, or use the arrow keys and <kbd>Enter</kbd> |
-| See more of a pack | Hover its card |
+| Try a pack | Point at it |
+| Use a pack | Click it, or go to it with the arrow keys and press <kbd>Enter</kbd> |
 | Find a pack | Start typing, or press <kbd>Ctrl</kbd>+<kbd>F</kbd>. <kbd>Esc</kbd> clears the search, and <kbd>Enter</kbd> or <kbd>↓</kbd> jumps to the results |
-| Browse a view or style | Pick it in the sidebar, or press <kbd>Ctrl</kbd>+<kbd>Tab</kbd> to step through them |
-| Sort or filter community sets | Use **Sort** and **Filters** at the top of All packs or Community |
-| Get a community set | Open **Community** and click a card. The set downloads, applies and stays in your library |
-| Go back to the Windows cursors | Click **Restore default** in the title bar |
-| Add your own packs | Use **Add pack → From files…** or <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drag folders and zips onto the window |
-| Add a pack from a link | Use **Add pack → From a link…** or <kbd>Ctrl</kbd>+<kbd>L</kbd>, press <kbd>Ctrl</kbd>+<kbd>V</kbd> with a link copied, or drag a link from your browser onto the window |
-| See credits, the project page or files | Right-click a card |
-| Remove a pack you added | Right-click it and choose **Remove from library** |
+| Change the page | Click **built in**, **community** or **mine**, or press <kbd>Ctrl</kbd>+<kbd>Tab</kbd> |
+| Get a community set | Open **community** and click one. It goes on your mouse while it downloads, and stays under **mine** |
+| Go back to the Windows cursors | Click the very first one under **built in** |
+| Add your own packs | Use **add → from files…** under **mine** or <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drag folders and zips onto the window |
+| Add a pack from a link | Use **add → from a link…** under **mine** or <kbd>Ctrl</kbd>+<kbd>L</kbd>, press <kbd>Ctrl</kbd>+<kbd>V</kbd> with a link copied, or drag a link from your browser onto the window |
+| See credits, the project page or files | Right-click a pack |
+| Remove a pack you added | Right-click it and choose **remove** |
 | Rescan the library | <kbd>F5</kbd> |
 | Restore defaults without the window | Run `Cursors.exe --restore` |
 
 ## Community sets
 
-The **Community** section lists the 11,548 cursor sets on [rw-designer.com](https://www.rw-designer.com/cursor-library) that download as one file, most downloaded first. Sets the site marks as adult content, and sets with explicit or hateful words in their names, are left out. Use **Filters → Full sets** for the ones that cover all 15 cursors.
+**community** has the 11,548 cursor sets on [rw-designer.com](https://www.rw-designer.com/cursor-library) that download as one file, most downloaded first. Sets the site marks as adult content, and sets with explicit or hateful words in their names, are left out.
+
+<p align="center"><img src="docs/screenshot-search.png" alt="Searching for neon finds built-in packs and community sets together" width="880"><br><sub>A search looks through the built-in packs, the community sets and your own at once</sub></p>
 
 - **Nothing is bundled.** The app ships only the list, [`packs/catalog.tsv`](packs/catalog.tsv): names, authors, download counts, licenses and links.
-- **Previews load as you scroll.** Each card's preview image comes from rw-designer.com when the card scrolls into view, a couple at a time, and is cached in `%LOCALAPPDATA%\Cursors\Catalog`.
-- **Sort and filter.** Sort by **Most downloaded**, **Top rated** or **Name**. **Filters** narrows the list to full sets (all 15 cursors), animated sets, sets the site rates highly, or public-domain and CC BY licenses. The header shows how many sets match.
-- **One click to apply.** Clicking a card downloads that set, maps each file to the role the site tags it with, adds it to your library and applies it. Afterwards the card works offline like any other pack.
-- **Licenses come from the authors.** Right-click a card to see its author, license and download count, or to open its page.
+- **Pictures load as you scroll.** Each one comes from rw-designer.com when it scrolls into view, a few at a time, and is cached in `%LOCALAPPDATA%\Cursors\Catalog`.
+- **One click to apply.** Clicking a set downloads it, maps each file to the role the site tags it with, adds it to your library and applies it. Afterwards it works offline like any other pack.
+- **Licenses come from the authors.** Right-click a set to see its author, license and download count, or to open its page.
 
 The list is refreshed with `tools\update-catalog.ps1`; see [Building from source](#building-from-source).
 
@@ -124,7 +109,7 @@ Found a set you like on a cursor site? Copy the link to its page and press <kbd>
 | A single cursor page on rw-designer.com | Downloads that one cursor |
 | A direct link to a `.zip`, `.cur` or `.ani` file | Downloads the file |
 
-Only the link you give it is downloaded, and nothing is uploaded. Downloads are limited to 50 MB. The set is copied into your library under **Added**, and roles are detected from its file names such as `Diamond Sword - Normal Select.cur`. Right-click it to see the author, license and source page.
+Only the link you give it is downloaded, and nothing is uploaded. Downloads are limited to 50 MB. The set is copied into your library under **mine**, and roles are detected from its file names such as `Diamond Sword - Normal Select.cur`. Right-click it to see the author, license and source page.
 
 Imported sets stay on your PC and are never added to this project. Each set's license is chosen by the person who uploaded it, so check it before you share or reuse the files.
 
@@ -132,9 +117,15 @@ Imported sets stay on your PC and are never added to this project. Each set's li
 
 - **Applying.** Cursors writes the scheme to `HKCU\Control Panel\Cursors` and asks Windows to reload it with `SystemParametersInfo(SPI_SETCURSORS)`, the same mechanism Mouse Properties uses. Windows reads those values again at sign-in, so nothing needs to keep running.
 - **Installing.** A pack's files are copied to `%LOCALAPPDATA%\Cursors` the first time it's applied, so your cursor keeps working if you move or delete the app.
-- **Undo.** On first launch, Cursors saves your existing cursor setup. If that setup isn't one of the packs, it appears under **Added** so you can get it back.
+- **Undo.** On first launch, Cursors saves your existing cursor setup. If that setup isn't one of the packs, it appears under **mine** so you can get it back.
 
-**Where it writes:** `HKCU\Control Panel\Cursors`, `%LOCALAPPDATA%\Cursors` (settings, installed packs, packs you add and cached Community previews), and a Cursors shortcut in the Start menu and on the desktop.
+**Where it writes:** `HKCU\Control Panel\Cursors`, `%LOCALAPPDATA%\Cursors` (settings, installed packs, packs you add and cached community pictures), and a Cursors shortcut in the Start menu and on the desktop. An update also writes to the folder you extracted.
+
+## Updates
+
+Once a day, when you open it, Cursors asks GitHub for the newest release. If there is one, the yellow **update** key appears. A click downloads that release's zip, checks it against the SHA-256 GitHub lists for it, puts the new files over the old ones and opens the new version. Your packs and settings stay as they are.
+
+If the folder can't be written to, the key opens the [releases page](https://github.com/rohzzn/cursors/releases/latest) instead. To turn the daily look off, close Cursors and put `updates=0` on a line of its own in `%LOCALAPPDATA%\Cursors\settings.ini`.
 
 ## Uninstall
 
@@ -159,7 +150,7 @@ Yes. Drag the `.zip`, the `install.inf` or the `.cur`/`.ani` files onto the wind
 <details>
 <summary><b>Is there a Minecraft pack?</b></summary>
 
-Yes. **Community** has 142 Minecraft sets, from Minecraft - Diamond Edition down, plus RuneScape, Mario, Zelda, Sonic and Undertale sets. They aren't bundled, because game cursors aren't published under licenses that allow redistribution, so each one downloads from rw-designer.com when you click it. For a set from anywhere else, [import it from a link](#importing-from-a-link).
+Yes. **community** has 142 Minecraft sets, from Minecraft - Diamond Edition down, plus RuneScape, Mario, Zelda, Sonic and Undertale sets. They aren't bundled, because game cursors aren't published under licenses that allow redistribution, so each one downloads from rw-designer.com when you click it. For a set from anywhere else, [import it from a link](#importing-from-a-link).
 </details>
 
 <details>
@@ -177,6 +168,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 This produces `bin\Cursors.exe`, with `bin\Packs` linked to `packs\`. Add `-Package` to also create `dist\Cursors-<version>-windows.zip` and its SHA-256. `Cursors.csproj` is included for Visual Studio, Rider or `dotnet build`, but it is untested; `build.ps1` is the verified build.
+
+The letters in the window are Satoshi, a font that may go into an app but not into a repository. Put it in `fonts\` before you build, as [`fonts/README.md`](fonts/README.md) says, or leave it out and the app uses Segoe UI.
 
 <details>
 <summary><b>Rebuilding the cursor library from upstream</b></summary>
@@ -197,7 +190,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-packs.ps1 -Sources D:\curso
 </details>
 
 <details>
-<summary><b>Refreshing the Community list</b></summary>
+<summary><b>Refreshing the community list</b></summary>
 
 ```bash
 powershell -ExecutionPolicy Bypass -File tools\update-catalog.ps1
@@ -212,17 +205,21 @@ This rewrites `packs\catalog.tsv`. The script reads only rw-designer's public li
 ```
 src/                    the app (C#, WinForms, custom-drawn)
   Program.cs              entry point, single instance, --restore
-  MainWindow*.cs          state, drawing, input, custom title bar
+  MainWindow*.cs          the window: pages, stickers, search, title strip, input, drawing
+  Frame.cs, Sticker.cs    the rings in the background, and cutting and peeling the stickers
+  Theme.cs, Pace.cs       colors and letters, and moving in step with the screen
   CursorScheme.cs         applying schemes and detecting the active one
   PackLibrary.cs          Windows, bundled and added packs; import and install
   PackDetection.cs        install.inf parsing and file-name role detection
   LinkImport.cs           importing a pack from a set page or file link
-  Catalog.cs              the Community list and its cached preview images
+  Catalog.cs              the community list and its cached pictures
+  Updates.cs              finding and installing a newer version
   Shortcuts.cs            Start menu and desktop shortcuts
-  CursorImage.cs          .cur/.ani decoder for previews
+  CursorImage.cs          .cur/.ani decoder
+fonts/                  where the window's font goes before a build
 packs/                  the bundled library, NOTICE.md and LICENSES/
 tools/                  pack recipe, source fetcher, library builder, PackTool, logo generator
-docs/                   logo and screenshots
+docs/                   logo and pictures
 build.ps1               builds and packages the app
 ```
 </details>
@@ -238,7 +235,7 @@ The bundled cursors are the work of their authors:
 - **Individual designers:** Kaiz Khatri (Bibata, macOS, XCursor Pro, BreezeX, Banana, Fuchsia, Google Dot and more), Philipp Schaffrath (Phinger), Guillaume Boehm (Nordzy), Vince Liuice (Vimix, WhiteSur), Keefer Rourke (Capitaine), yeyushengfan258 (Future, Lyra), Richard Ferreira (Hackneyed), Manuel Domínguez López (Retrosmart), silica-dev (translucent Bibata), emvaized (Modern Inverted), donut2 (Notwaita), and Jens Luetkens and Ben Finney (ComixCursors)
 - **Projects:** Catppuccin, the Android Open Source Project, and [Kenney](https://kenney.nl)
 
-Full attribution for each pack is in [`packs/NOTICE.md`](packs/NOTICE.md).
+Full attribution for each pack is in [`packs/NOTICE.md`](packs/NOTICE.md). The letters in the window are [Satoshi](https://www.fontshare.com/fonts/satoshi) by Indian Type Foundry.
 
 ## License
 
@@ -246,4 +243,6 @@ The source code and documentation for Cursors are released under the [MIT Licens
 
 The cursor packs in `packs/` are separate works, distributed under their own licenses: GPL-3.0, GPL-2.0, LGPL-3.0, CC BY-SA, Apache-2.0, MIT, X11 and CC0. See [`packs/NOTICE.md`](packs/NOTICE.md) and [`packs/LICENSES/`](packs/LICENSES).
 
-Community sets aren't part of this repository. `packs/catalog.tsv` only lists their names and links. Each set is hosted on rw-designer.com and licensed by its author, as shown on its page.
+Satoshi is inside the released app under the [ITF Free Font License](https://www.fontshare.com/licenses/itf-ffl) and isn't part of this repository.
+
+Community sets aren't part of this repository either. `packs/catalog.tsv` only lists their names and links. Each set is hosted on rw-designer.com and licensed by its author, as shown on its page.

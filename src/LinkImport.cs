@@ -23,7 +23,12 @@ internal sealed class LinkImportResult
 internal static class LinkImport
 {
     private const long MaxDownloadBytes = 50L * 1024 * 1024, MaxPageBytes = 4L * 1024 * 1024;
-    private const string UserAgent = "Cursors/1.1 (+https://github.com/rohzzn/cursors)";
+    private static readonly string UserAgent = "Cursors/" + typeof(LinkImport).Assembly.GetName().Version.ToString(2) + " (+https://github.com/rohzzn/cursors)";
+
+    /// <summary>What went wrong when the site doesn't have the page (any more).</summary>
+    public const string NotFound = "that page isn't there";
+
+    private const string TooLarge = "that's too large to be a set of pointers";
 
     static LinkImport()
     {
@@ -35,6 +40,7 @@ internal static class LinkImport
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         }
+        ServicePointManager.DefaultConnectionLimit = 6; // it's two to a site otherwise, and a set would wait behind pictures
     }
 
     public static bool LooksLikeLink(string text) =>
@@ -42,7 +48,7 @@ internal static class LinkImport
 
     public static LinkImportResult Import(string link, string author = null)
     {
-        if (!LooksLikeLink(link)) return Fail("That isn't a web link");
+        if (!LooksLikeLink(link)) return Fail("that isn't a link");
         var page = new Uri(link.Trim());
         string temp = Path.Combine(Path.GetTempPath(), "Cursors-link-" + Guid.NewGuid().ToString("N"));
         try
@@ -52,10 +58,10 @@ internal static class LinkImport
             if (file == null) return Fail(error);
 
             string name = SafeFileName(Uri.UnescapeDataString(Path.GetFileName(file.AbsolutePath)));
-            if (!IsCursorDownload(name)) return Fail("That link doesn't lead to a .zip, .cur or .ani file");
+            if (!IsCursorDownload(name)) return Fail("there are no pointers behind that link");
             Directory.CreateDirectory(temp);
             string path = Path.Combine(temp, name);
-            Download(file, path);
+            Download(file, path, MaxDownloadBytes);
             return new LinkImportResult { Import = PackLibrary.Import(new[] { path }, details), License = details.License };
         }
         catch (WebException ex)
@@ -68,7 +74,7 @@ internal static class LinkImport
         }
         catch (Exception)
         {
-            return Fail("Couldn't import that link");
+            return Fail("couldn't get anything from that link");
         }
         finally
         {
@@ -99,7 +105,7 @@ internal static class LinkImport
         details.RoleFiles = PageRoles(html);
         // A set page offers the whole set as one zip; a single cursor's page links just that cursor.
         var link = FindLink(html, page, "/cursor-downloadset/", ".zip") ?? FindLink(html, page, "/cursor-download/", ".cur", ".ani");
-        if (link == null) error = "No cursor download was found on that page";
+        if (link == null) error = "there are no pointers on that page";
         return link;
     }
 
@@ -196,16 +202,17 @@ internal static class LinkImport
         return buffer.ToArray();
     }
 
-    private static void Download(Uri uri, string path)
+    public static void Download(Uri uri, string path, long limit, Action<float> progress = null)
     {
         using var response = (HttpWebResponse)Request(uri).GetResponse();
-        if (response.ContentLength > MaxDownloadBytes) throw new InvalidDataException("That download is too large for a cursor set");
+        if (response.ContentLength > limit) throw new InvalidDataException(TooLarge);
         using var stream = response.GetResponseStream();
         using var file = File.Create(path);
-        Copy(stream, file, MaxDownloadBytes);
+        long size = response.ContentLength; // -1 when the site doesn't say
+        Copy(stream, file, limit, total => progress?.Invoke(size > 0 ? (float)total / size : 0));
     }
 
-    private static void Copy(Stream from, Stream to, long limit)
+    private static void Copy(Stream from, Stream to, long limit, Action<long> progress = null)
     {
         var buffer = new byte[81920];
         long total = 0;
@@ -213,21 +220,22 @@ internal static class LinkImport
         while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
         {
             total += read;
-            if (total > limit) throw new InvalidDataException("That download is too large for a cursor set");
+            if (total > limit) throw new InvalidDataException(TooLarge);
             to.Write(buffer, 0, read);
+            progress?.Invoke(total);
         }
     }
 
     private static string Describe(WebException ex)
     {
         if (ex.Response is HttpWebResponse http)
-            return http.StatusCode == HttpStatusCode.NotFound ? "That link wasn't found" : $"The site answered {(int)http.StatusCode} {http.StatusDescription}";
+            return http.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone ? NotFound : $"the site can't give it out right now ({(int)http.StatusCode})";
         return ex.Status switch
         {
-            WebExceptionStatus.Timeout => "The download timed out",
-            WebExceptionStatus.NameResolutionFailure or WebExceptionStatus.ConnectFailure => "Couldn't connect. Check your internet connection",
-            WebExceptionStatus.TrustFailure or WebExceptionStatus.SecureChannelFailure => "Couldn't make a secure connection to that site",
-            _ => "The download failed",
+            WebExceptionStatus.Timeout => "the site took too long to answer",
+            WebExceptionStatus.NameResolutionFailure or WebExceptionStatus.ConnectFailure => "can't reach the internet right now",
+            WebExceptionStatus.TrustFailure or WebExceptionStatus.SecureChannelFailure => "couldn't connect to that site safely",
+            _ => "the download didn't work",
         };
     }
 }
