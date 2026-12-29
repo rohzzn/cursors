@@ -416,7 +416,7 @@ internal sealed partial class MainWindow : Form
     {
         var pack = card.Pack;
         string folder = pack.Folder ?? (pack.PreviewPath is string p ? Path.GetDirectoryName(p) : null);
-        bool hasFolder = folder != null && Directory.Exists(folder);
+        bool hasFolder = pack.Kind == PackKind.Bundled || folder != null && Directory.Exists(folder);
         bool hasUrl = Uri.TryCreate(pack.Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
         string credit = string.Join(" \u00B7 ", new[] { pack.Author, pack.License, pack.Downloads > 0 ? CommunityCatalog.FormatDownloads(pack.Downloads) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
@@ -444,7 +444,7 @@ internal sealed partial class MainWindow : Form
                     Take(card);
                     break;
                 case 2:
-                    Process.Start("explorer.exe", "\"" + folder + "\"");
+                    OpenFolder(pack, folder);
                     break;
                 case 3:
                     RemovePack(pack);
@@ -458,6 +458,22 @@ internal sealed partial class MainWindow : Form
         {
             Native.DestroyMenu(menu);
         }
+    }
+
+    private void OpenFolder(CursorPack pack, string folder)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                PackLibrary.Install(pack); // a built-in one may only be inside the exe so far
+                Process.Start("explorer.exe", "\"" + folder + "\"");
+            }
+            catch (Exception)
+            {
+                Post(() => Say("couldn't open its folder"));
+            }
+        });
     }
 
     /// <summary>Shows a menu and gives back what was picked, or 0.</summary>

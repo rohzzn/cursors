@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Cursors;
 
 /// <summary>
-/// The Community section: popular cursor sets on rw-designer.com, listed in Packs\catalog.tsv by
+/// The Community section: popular cursor sets on rw-designer.com, listed in packs\catalog.tsv by
 /// tools\update-catalog.ps1. Only names and links ship with the app. A set is downloaded from the site the first time
 /// it's taken, and pictures are fetched as they come into view, then cached in %LOCALAPPDATA%\Cursors\Catalog.
 /// </summary>
@@ -20,7 +21,7 @@ internal static class CommunityCatalog
     /// <summary>The site the catalog points at.</summary>
     public static string SiteRoot { get; set; } = "https://www.rw-designer.com";
 
-    public static string CatalogFile { get; set; } = Path.Combine(AppPaths.BundledSourceDir, "catalog.tsv");
+    public static string CatalogFile { get; set; } = Path.Combine(AppPaths.BundledDir, "catalog.tsv");
 
     public static string ImageDir => Path.Combine(AppPaths.DataDir, "Catalog");
 
@@ -32,8 +33,8 @@ internal static class CommunityCatalog
         string[] lines;
         try
         {
-            if (!File.Exists(CatalogFile)) return packs;
-            lines = File.ReadAllLines(CatalogFile, Encoding.UTF8);
+            if (!Bundle.Has(CatalogFile)) return packs;
+            lines = Bundle.ReadLines(CatalogFile).ToArray();
         }
         catch
         {

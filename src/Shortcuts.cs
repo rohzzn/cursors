@@ -2,13 +2,14 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace Cursors;
 
 /// <summary>
 /// Start menu and desktop shortcuts, so the portable app shows up in Windows search. The Start menu shortcut is kept
-/// in place; the desktop one is created on first run only, so deleting it sticks. Both follow the exe if its folder moves.
+/// in place; the desktop one is created on first run only, so deleting it sticks. Both follow the exe if it moves.
 /// </summary>
 internal static class Shortcuts
 {
@@ -52,7 +53,7 @@ internal static class Shortcuts
     {
         if (File.Exists(path))
         {
-            // Only a shortcut to a Cursors.exe is ours to fix, for example after the app's folder was moved.
+            // Only a shortcut to a Cursors.exe is ours to fix, for example after the app was moved.
             string target = Target(path);
             if (!IsOurs(target) || string.Equals(Path.GetFullPath(target), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase)) return;
         }
@@ -63,8 +64,14 @@ internal static class Shortcuts
         Create(path, exe);
     }
 
-    private static bool IsOurs(string target) =>
-        target != null && Path.GetFileName(target).Equals(Path.GetFileName(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether it leads to this app, or to another copy of it: a browser calls the second download "Cursors (1).exe".</summary>
+    private static bool IsOurs(string target)
+    {
+        if (target == null) return false;
+        string name = Path.GetFileName(target);
+        return name.Equals(Path.GetFileName(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase)
+            || Regex.IsMatch(name, @"^Cursors ?\(\d+\)\.exe$|^Cursors\.exe$", RegexOptions.IgnoreCase);
+    }
 
     private static string Target(string shortcut)
     {

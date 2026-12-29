@@ -2,6 +2,17 @@
 
 All notable changes to Cursors are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-29
+
+### Changed
+
+- **One file.** Download `Cursors.exe` and open it. All 60 packs are inside, so there's no zip to extract and no `Packs` folder to keep next to it. A pack is only written to the disk when you point at it or use it.
+- **Updates are one file too.** The key downloads `Cursors.exe` and puts it in the place of the old one. Coming from 2.0.0, it also clears away the `Packs` folder that isn't needed any more.
+
+### Fixed
+
+- **A second download.** The shortcuts in the Start menu and on the desktop now follow a file that the browser called `Cursors (1).exe`.
+
 ## [2.0.0] - 2026-12-28
 
 ### Added

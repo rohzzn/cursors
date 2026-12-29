@@ -33,7 +33,7 @@ internal static class CursorDecoder
     {
         try
         {
-            byte[] data = File.ReadAllBytes(path);
+            byte[] data = Bundle.Read(path);
             bool moves = data.Length >= 12 && Ascii(data, 0) == "RIFF" && Ascii(data, 8) == "ACON";
             if (!moves) return Read(data, 0, data.Length, size, detail, smooth);
             return Frames(data).Select(f => Read(data, f.Key, f.Value, size, detail, smooth)).FirstOrDefault(p => p != null);

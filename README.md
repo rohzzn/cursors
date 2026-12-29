@@ -6,12 +6,12 @@
 
 **One-click cursor packs for Windows**
 
-A small, native app with 60 built-in cursor styles and 11,548 community cursor sets. Point at one to try it, and click it to keep it.
+One file with 60 built-in cursor styles and 11,548 community cursor sets. Point at one to try it, and click it to keep it.
 
 [![Latest release](https://img.shields.io/github/v/release/rohzzn/cursors?label=download&color=2b2b2b)](https://github.com/rohzzn/cursors/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2b2b2b)
 ![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-2b2b2b)
-![App size](https://img.shields.io/badge/app-340%20KB-2b2b2b)
+![One file, 32 MB](https://img.shields.io/badge/one%20file-32%20MB-2b2b2b)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b2b2b)](LICENSE)
 
 <br>
@@ -30,19 +30,20 @@ A small, native app with 60 built-in cursor styles and 11,548 community cursor s
 - **Your own packs.** Drop a `.zip`, an `install.inf` or loose `.cur`/`.ani` files onto the window. Roles are detected automatically, including from `install.inf` files that list them out of order.
 - **Import from a link.** Paste or drag in a link to a cursor set page, such as one on [rw-designer.com](https://www.rw-designer.com/cursor-library), and Cursors downloads that set into your library with its name, license and source.
 - **Stays applied.** Your choice survives restarts using the same settings as Mouse Properties. No startup entry, no background process.
-- **Light and native.** A single 340 KB exe that opens in well under a second and uses no CPU while nothing moves. It has Windows 11 snap layouts and handles per-monitor DPI.
+- **One file.** Everything is inside `Cursors.exe`: 32 MB with all 60 packs, and nothing to unpack. It opens in well under a second and uses no CPU while nothing moves. It has Windows 11 snap layouts and handles per-monitor DPI.
 - **Updates in one click.** When there's a newer version, a yellow **update** key appears next to the pages. Click it and you have it.
 - **Private.** No account and no telemetry. Cursors only goes online to load community pictures, to download a set or link you pick, and once a day to ask GitHub if there's a newer version, which [you can turn off](#updates).
 
 ## Download
 
-1. Press **download** on [cursors.rohan.run](https://cursors.rohan.run), or take the **`Cursors-<version>-windows.zip`** file from the [latest release](https://github.com/rohzzn/cursors/releases/latest).
-2. Extract it anywhere, keeping `Cursors.exe` and the `Packs` folder together.
-3. Run **`Cursors.exe`**. There's nothing to install, and admin rights aren't needed. The first launch adds Cursors to the Start menu and the desktop, so you can find it in Windows search.
+1. Press **download** on [cursors.rohan.run](https://cursors.rohan.run), or take **`Cursors.exe`** from the [latest release](https://github.com/rohzzn/cursors/releases/latest).
+2. Open it. There's nothing to unpack or install, and admin rights aren't needed. The first launch adds Cursors to the Start menu and the desktop, so you can find it in Windows search.
 
-**Coming from version 1?** Close the old one first. Your packs and settings stay, and its folder can be deleted once the new one has started.
+Cursors runs from wherever the file is. If you move it, open it once in its new place and the shortcuts follow.
 
-**If you see "Windows protected your PC":** the app isn't code-signed yet, so SmartScreen may warn on first launch. Choose **More info → Run anyway**. Each release lists the zip's SHA-256 so you can check your download.
+**Coming from version 1?** Close the old one first. Your packs and settings stay, and its folder can be deleted once the new one has started. Version 2.0.0 gets the new one with its **update** key.
+
+**If you see a warning:** the app isn't code-signed yet, so every new version starts out unknown. If your browser says that it isn't commonly downloaded, choose **Keep**. If Windows says that it protected your PC, choose **More info → Run anyway**. Each release lists the SHA-256 of `Cursors.exe` so you can check your download.
 
 **Requirements:** Windows 10 or 11 with .NET Framework 4.8, which is built into Windows 10 (version 1903 and later) and Windows 11. Cursors was developed and tested on Windows 11.
 
@@ -118,21 +119,21 @@ Imported sets stay on your PC and are never added to this project. Each set's li
 ## How it works
 
 - **Applying.** Cursors writes the scheme to `HKCU\Control Panel\Cursors` and asks Windows to reload it with `SystemParametersInfo(SPI_SETCURSORS)`, the same mechanism Mouse Properties uses. Windows reads those values again at sign-in, so nothing needs to keep running.
-- **Installing.** A pack's files are copied to `%LOCALAPPDATA%\Cursors` the first time it's applied, so your cursor keeps working if you move or delete the app.
+- **Installing.** The built-in packs are inside the exe. The files of one are put into `%LOCALAPPDATA%\Cursors` when you point at it or use it, so your cursor keeps working if you move or delete the app.
 - **Undo.** On first launch, Cursors saves your existing cursor setup. If that setup isn't one of the packs, it appears under **mine** so you can get it back.
 
-**Where it writes:** `HKCU\Control Panel\Cursors`, `%LOCALAPPDATA%\Cursors` (settings, installed packs, packs you add and cached community pictures), and a Cursors shortcut in the Start menu and on the desktop. An update also writes to the folder you extracted.
+**Where it writes:** `HKCU\Control Panel\Cursors`, `%LOCALAPPDATA%\Cursors` (settings, installed packs, packs you add and cached community pictures), and a Cursors shortcut in the Start menu and on the desktop. An update also replaces `Cursors.exe` where it is.
 
 ## Updates
 
-Once a day, when you open it, Cursors asks GitHub for the newest release. If there is one, the yellow **update** key appears. A click downloads that release's zip, checks it against the SHA-256 GitHub lists for it, puts the new files over the old ones and opens the new version. Your packs and settings stay as they are.
+Once a day, when you open it, Cursors asks GitHub for the newest release. If there is one, the yellow **update** key appears. A click downloads that release's `Cursors.exe`, checks it against the SHA-256 GitHub lists for it, puts it in the place of the old one and opens it. Your packs and settings stay as they are.
 
 If the folder can't be written to, the key opens the [releases page](https://github.com/rohzzn/cursors/releases/latest) instead. To turn the daily look off, close Cursors and put `updates=0` on a line of its own in `%LOCALAPPDATA%\Cursors\settings.ini`.
 
 ## Uninstall
 
 1. Run `Cursors.exe --uninstall`. It puts back the Windows cursors and removes the Start menu and desktop shortcuts.
-2. Delete the folder you extracted.
+2. Delete `Cursors.exe`.
 3. Optionally, delete `%LOCALAPPDATA%\Cursors`.
 
 ## FAQ
@@ -169,7 +170,7 @@ This needs the Roslyn C# compiler, which comes with Visual Studio or the free *B
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This produces `bin\Cursors.exe`, with `bin\Packs` linked to `packs\`. Add `-Package` to also create `dist\Cursors-<version>-windows.zip` and its SHA-256. `Cursors.csproj` is included for Visual Studio, Rider or `dotnet build`, but it is untested; `build.ps1` is the verified build.
+This produces `bin\Cursors.exe` with everything in `packs\` inside it. Add `-Package` to also write the two files of a release to `dist\`: `Cursors.exe`, and the same in a zip for the update key of version 2.0.0, which only knows zips. `Cursors.csproj` is included for Visual Studio, Rider or `dotnet build`, but it is untested; `build.ps1` is the verified build.
 
 The letters in the window are Satoshi, a font that may go into an app but not into a repository. Put it in `fonts\` before you build, as [`fonts/README.md`](fonts/README.md) says, or leave it out and the app uses Segoe UI.
 
@@ -212,6 +213,7 @@ src/                    the app (C#, WinForms, custom-drawn)
   Theme.cs, Pace.cs       colors and letters, and moving in step with the screen
   CursorScheme.cs         applying schemes and detecting the active one
   PackLibrary.cs          Windows, bundled and added packs; import and install
+  Bundle.cs               the packs inside the exe, and getting them onto the disk when Windows needs them
   PackDetection.cs        install.inf parsing and file-name role detection
   LinkImport.cs           importing a pack from a set page or file link
   Catalog.cs              the community list and its cached pictures
@@ -219,7 +221,7 @@ src/                    the app (C#, WinForms, custom-drawn)
   Shortcuts.cs            Start menu and desktop shortcuts
   CursorImage.cs          .cur/.ani decoder
 fonts/                  where the window's font goes before a build
-packs/                  the bundled library, NOTICE.md and LICENSES/
+packs/                  the bundled library, NOTICE.md and LICENSES/, all of which go into the exe
 tools/                  pack recipe, source fetcher, library builder, PackTool, logo generator
 docs/                   logo and pictures
 build.ps1               builds and packages the app
@@ -243,7 +245,7 @@ Full attribution for each pack is in [`packs/NOTICE.md`](packs/NOTICE.md). The l
 
 The source code and documentation for Cursors are released under the [MIT License](LICENSE), © 2026 Rohan.
 
-The cursor packs in `packs/` are separate works, distributed under their own licenses: GPL-3.0, GPL-2.0, LGPL-3.0, CC BY-SA, Apache-2.0, MIT, X11 and CC0. See [`packs/NOTICE.md`](packs/NOTICE.md) and [`packs/LICENSES/`](packs/LICENSES).
+The cursor packs in `packs/` are separate works, distributed under their own licenses: GPL-3.0, GPL-2.0, LGPL-3.0, CC BY-SA, Apache-2.0, MIT, X11 and CC0. See [`packs/NOTICE.md`](packs/NOTICE.md) and [`packs/LICENSES/`](packs/LICENSES). The exe has them inside too, and puts them next to the packs in `%LOCALAPPDATA%\Cursors\Bundled`.
 
 Satoshi is inside the released app under the [ITF Free Font License](https://www.fontshare.com/licenses/itf-ffl) and isn't part of this repository.
 

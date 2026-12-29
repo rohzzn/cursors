@@ -72,19 +72,13 @@ internal sealed class CursorPack
     /// <summary>How many letters of the search key are the name.</summary>
     public int NameInKey { get; private set; }
 
-    /// <summary>Folder that holds the pack's files, when it has one of its own.</summary>
+    /// <summary>Folder that holds the pack's files, when it has one of its own. A built-in pack's may not be there yet (see Bundle).</summary>
     public string Folder { get; set; }
-
-    /// <summary>Bundled packs are copied here before they are applied, so Windows never points into the app folder.</summary>
-    public string InstallFolder { get; set; }
 
     public bool IsWindowsDefault { get; set; }
 
     /// <summary>Raw registry values per role (may contain environment variables). Null or empty = not provided.</summary>
     public string[] Values { get; } = new string[RoleCount];
-
-    /// <summary>Where each role's file can be read from when that differs from the registry value (bundled packs).</summary>
-    public string[] SourceFiles { get; } = new string[RoleCount];
 
     public static string Expand(string value)
     {
@@ -94,22 +88,18 @@ internal sealed class CursorPack
 
     public string PathFor(int role) => Expand(Values[role]);
 
-    /// <summary>A readable file for the role, or null.</summary>
-    public string SourcePathFor(int role)
-    {
-        string p = SourceFiles[role] ?? PathFor(role);
-        return p != null && File.Exists(p) ? p : null;
-    }
+    /// <summary>The role's file if it can be read, or null.</summary>
+    public string FileFor(int role) => PathFor(role) is string path && Bundle.Has(path) ? path : null;
 
     public string PreviewPath
     {
         get
         {
-            string arrow = SourcePathFor(Arrow);
+            string arrow = FileFor(Arrow);
             if (arrow != null) return arrow;
             for (int i = 0; i < RoleCount; i++)
             {
-                string p = SourcePathFor(i);
+                string p = FileFor(i);
                 if (p != null) return p;
             }
             return null;
@@ -122,7 +112,7 @@ internal sealed class CursorPack
         {
             int n = 0;
             for (int i = 0; i < RoleCount; i++)
-                if (SourcePathFor(i) != null) n++;
+                if (FileFor(i) != null) n++;
             return n;
         }
     }

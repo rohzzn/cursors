@@ -70,73 +70,49 @@ internal sealed class PackLibrary
     // ---- Bundled library ---------------------------------------------------------------------------
 
     /// <summary>
-    /// Curated packs shipped in the Packs folder next to the exe. Copies already installed under %LOCALAPPDATA% are
-    /// used as a fallback, so an applied pack still shows up if the app is later run without its Packs folder.
+    /// The packs inside the exe. After them come the ones that are only on the disk, so that a pack in use still shows
+    /// up when a newer version doesn't have it any more.
     /// </summary>
     private static void LoadBundled(List<CursorPack> packs)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string root in new[] { AppPaths.BundledSourceDir, AppPaths.BundledInstallDir })
+        foreach (string dir in Bundle.Folders.Concat(SafeDirectories(AppPaths.BundledDir)))
         {
-            foreach (string dir in SafeDirectories(root))
-            {
-                string folder = Path.GetFileName(dir);
-                if (seen.Contains(folder) || !File.Exists(Path.Combine(dir, PackIni))) continue;
-                var values = IniFile.Read(Path.Combine(dir, PackIni));
-                string Get(string key) => values.TryGetValue(key, out var v) && v.Length > 0 ? v : null;
+            string folder = Path.GetFileName(dir);
+            if (seen.Contains(folder) || !Bundle.Has(Path.Combine(dir, PackIni))) continue;
+            var values = IniFile.Read(Path.Combine(dir, PackIni));
+            string Get(string key) => values.TryGetValue(key, out var v) && v.Length > 0 ? v : null;
 
-                string name = CleanName(Get("name") ?? folder);
-                var pack = new CursorPack
-                {
-                    Id = "bundled:" + folder,
-                    Kind = PackKind.Bundled,
-                    SchemeName = name,
-                    Label = name,
-                    Category = Get("category") ?? "Minimal",
-                    Order = int.TryParse(Get("order"), out int order) ? order : 1000,
-                    Author = Get("author"),
-                    License = Get("license"),
-                    Url = Get("url"),
-                    Folder = dir,
-                    InstallFolder = Path.Combine(AppPaths.BundledInstallDir, folder),
-                };
-                for (int i = 0; i < CursorPack.RoleCount; i++)
-                {
-                    string file = Get(CursorPack.RegistryNames[i]);
-                    if (file == null || Path.GetFileName(file) != file) continue;
-                    pack.SourceFiles[i] = Path.Combine(dir, file);
-                    pack.Values[i] = Path.Combine(pack.InstallFolder, file);
-                }
-                if (pack.PreviewPath == null) continue;
-                seen.Add(folder);
-                packs.Add(pack);
+            string name = CleanName(Get("name") ?? folder);
+            var pack = new CursorPack
+            {
+                Id = "bundled:" + folder,
+                Kind = PackKind.Bundled,
+                SchemeName = name,
+                Label = name,
+                Category = Get("category") ?? "Minimal",
+                Order = int.TryParse(Get("order"), out int order) ? order : 1000,
+                Author = Get("author"),
+                License = Get("license"),
+                Url = Get("url"),
+                Folder = dir,
+            };
+            for (int i = 0; i < CursorPack.RoleCount; i++)
+            {
+                string file = Get(CursorPack.RegistryNames[i]);
+                if (file != null && Path.GetFileName(file) == file) pack.Values[i] = Path.Combine(dir, file);
             }
+            if (pack.PreviewPath == null) continue;
+            seen.Add(folder);
+            packs.Add(pack);
         }
     }
 
-    /// <summary>Copies a bundled pack's files to its install folder (only files that changed).</summary>
+    /// <summary>Puts a built-in pack's files on the disk, together with the licenses, because Windows can't read them inside the exe.</summary>
     public static void Install(CursorPack pack)
     {
-        if (pack.Kind != PackKind.Bundled || pack.InstallFolder == null || pack.Folder == null) return;
-        string source = Path.GetFullPath(pack.Folder).TrimEnd('\\');
-        string target = Path.GetFullPath(pack.InstallFolder).TrimEnd('\\');
-        if (source.Equals(target, StringComparison.OrdinalIgnoreCase)) return;
-
-        Directory.CreateDirectory(target);
-        var files = pack.SourceFiles.Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Concat(new[] { Path.Combine(source, PackIni) });
-        foreach (string file in files)
-        {
-            var src = new FileInfo(file);
-            if (!src.Exists) continue;
-            var dst = new FileInfo(Path.Combine(target, src.Name));
-            if (dst.Exists && dst.Length == src.Length && dst.LastWriteTimeUtc == src.LastWriteTimeUtc) continue;
-            string temp = dst.FullName + ".tmp";
-            File.Copy(src.FullName, temp, true);
-            File.SetLastWriteTimeUtc(temp, src.LastWriteTimeUtc);
-            if (dst.Exists) File.Delete(dst.FullName);
-            File.Move(temp, dst.FullName);
-        }
+        if (pack.Kind != PackKind.Bundled) return;
+        foreach (string file in pack.Values.Where(f => f != null).Append(Path.Combine(pack.Folder, PackIni)).Concat(Bundle.Licenses)) Bundle.Unpack(file);
     }
 
     // ---- Windows styles ------------------------------------------------------------------------

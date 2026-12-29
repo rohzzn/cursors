@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -20,12 +19,12 @@ internal static class Updates
     public sealed class Release
     {
         public Version Version;
-        public Uri Zip;
+        public Uri Program;
         public string Sha256;
     }
 
     public const string Page = "https://github.com/rohzzn/cursors/releases/latest";
-    private const long MaxZipBytes = 400L * 1024 * 1024;
+    private const long MostBytes = 400L * 1024 * 1024;
 
     public static readonly Version Current = Tidy(typeof(Updates).Assembly.GetName().Version);
 
@@ -42,8 +41,8 @@ internal static class Updates
         var release = new Release { Version = Read(about["tag_name"] as string) };
         foreach (Dictionary<string, object> file in (IEnumerable)about["assets"])
         {
-            if (file["name"] is not string name || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-            release.Zip = new Uri((string)file["browser_download_url"]);
+            if (file["name"] as string != "Cursors.exe") continue;
+            release.Program = new Uri((string)file["browser_download_url"]);
             if (file.TryGetValue("digest", out var digest) && digest is string sum && sum.StartsWith("sha256:")) release.Sha256 = sum.Substring(7);
         }
         return release;
@@ -54,16 +53,12 @@ internal static class Updates
 
     private static Version Tidy(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
-    /// <summary>
-    /// Whether this copy can be replaced: it has been unpacked from a release, into a folder that may be written to.
-    /// One that was built from source has a link in the place of its Packs folder.
-    /// </summary>
+    /// <summary>Whether this copy can be replaced: it's in a folder that may be written to.</summary>
     public static bool CanInstall(Release release)
     {
+        if (release.Program == null || release.Sha256 == null) return false;
         try
         {
-            var packs = new DirectoryInfo(AppPaths.BundledSourceDir);
-            if (release.Zip == null || release.Sha256 == null || !packs.Exists || (packs.Attributes & FileAttributes.ReparsePoint) != 0) return false;
             using (File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "update.tmp"), 1, FileOptions.DeleteOnClose)) { }
             return true;
         }
@@ -73,25 +68,22 @@ internal static class Updates
         }
     }
 
-    /// <summary>
-    /// Downloads a release, checks it, and puts its files over the ones of this copy. The program itself comes last, and
-    /// what other files there are stays. A program that's running can't be overwritten but renamed.
-    /// </summary>
+    /// <summary>Downloads a release, checks it, and puts it in the place of this copy.</summary>
     public static void Install(Release release, Action<float> progress)
     {
         Directory.CreateDirectory(Work);
-        string zip = Path.Combine(Work, "new.zip");
-        LinkImport.Download(release.Zip, zip, MaxZipBytes, progress);
+        string file = Path.Combine(Work, "Cursors.exe");
+        LinkImport.Download(release.Program, file, MostBytes, progress);
         using (var sha = SHA256.Create())
-        using (var file = File.OpenRead(zip))
-            if (!BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+        using (var stream = File.OpenRead(file))
+            if (!BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("not what was released");
 
-        // Closing the window ends a download, but not this: no file should be left half written.
+        // Closing the window ends a download, but not this.
         Thread.CurrentThread.IsBackground = false;
         try
         {
-            PutInPlace(zip);
+            PutInPlace(file);
         }
         finally
         {
@@ -99,30 +91,11 @@ internal static class Updates
         }
     }
 
-    private static void PutInPlace(string zip)
+    /// <summary>A program that's running can't be overwritten but renamed.</summary>
+    private static void PutInPlace(string file)
     {
-        string me = Application.ExecutablePath, folder = AppDomain.CurrentDomain.BaseDirectory;
-        using (var archive = ZipFile.OpenRead(zip))
-        {
-            ZipArchiveEntry program = null;
-            foreach (var entry in archive.Entries)
-            {
-                // Everything in the zip is in one folder that has the version in its name.
-                string path = entry.FullName.Replace('\\', '/'), name = path.Substring(path.IndexOf('/') + 1);
-                if (name.Length == 0 || name.EndsWith("/")) continue;
-                if (name.Equals("Cursors.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    program = entry;
-                    continue;
-                }
-                string target = Path.GetFullPath(Path.Combine(folder, name));
-                if (!target.StartsWith(Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("not a release");
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
-                entry.ExtractToFile(target, true);
-            }
-            if (program == null) throw new InvalidDataException("not a release");
-            program.ExtractToFile(me + ".new", true);
-        }
+        string me = Application.ExecutablePath;
+        File.Copy(file, me + ".new", true);
         File.Delete(me + ".old");
         File.Move(me, me + ".old");
         try
@@ -152,9 +125,12 @@ internal static class Updates
     /// <summary>Takes away what an update leaves behind.</summary>
     public static void TidyUp()
     {
+        string before = Application.ExecutablePath + ".old";
         try
         {
-            File.Delete(Application.ExecutablePath + ".old");
+            if (File.Exists(before)) Bundle.TakeOver(new DirectoryInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Packs")));
+            File.Delete(before);
+            File.Delete(Application.ExecutablePath + ".new");
             if (Directory.Exists(Work)) Directory.Delete(Work, true);
         }
         catch (Exception) { } // next time

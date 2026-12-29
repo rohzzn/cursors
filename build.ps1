@@ -1,10 +1,11 @@
 <#
-  Builds bin\Cursors.exe: a single, dependency-free .NET Framework 4.8 executable
+  Builds bin\Cursors.exe: a .NET Framework 4.8 executable with everything in it, the packs too
   (the runtime ships with Windows 10 and 11, so nothing needs to be installed to run it).
 
   Needs a Roslyn C# compiler, from Visual Studio or the VS Build Tools.
   Usage:  powershell -ExecutionPolicy Bypass -File build.ps1 [-Run] [-Package]
-          -Package also writes dist\Cursors-<version>-windows.zip (exe + Packs + docs) and its SHA-256.
+          -Package also writes the two files of a release to dist\: Cursors.exe, and the same in a zip for the update
+          key of version 2.0.0, which only knows zips.
 #>
 param([switch]$Run, [switch]$Package)
 
@@ -42,47 +43,56 @@ $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object F
 $fonts = @(Get-ChildItem (Join-Path $root 'fonts') -Filter *.ttf | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
 if (-not $fonts) { Write-Warning 'No font in fonts\, so this build uses Segoe UI (see fonts\README.md).' }
 
+# So does the library in packs\ (rebuilt by tools\build-packs.ps1), as one zip. Everything in it gets the same date, so
+# that the same files always make the same exe.
+$packs = Join-Path $root 'packs'
+if (-not (Test-Path (Join-Path $packs 'NOTICE.md'))) { throw 'packs\ is missing; run tools\build-packs.ps1 first.' }
+New-Item -ItemType Directory -Force (Join-Path $root 'obj') | Out-Null
+$library = Join-Path $root 'obj\packs.zip'
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$files = [IO.Directory]::GetFiles($packs, '*', 'AllDirectories')
+[Array]::Sort($files, [StringComparer]::Ordinal)
+$zip = New-Object IO.Compression.ZipArchive([IO.File]::Create($library), [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in $files) {
+        $entry = $zip.CreateEntry($file.Substring($packs.Length + 1).Replace('\', '/'), [IO.Compression.CompressionLevel]::Optimal)
+        $entry.LastWriteTime = New-Object DateTimeOffset(2026, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $bytes = [IO.File]::ReadAllBytes($file)
+        $to = $entry.Open()
+        $to.Write($bytes, 0, $bytes.Length)
+        $to.Dispose()
+    }
+}
+finally { $zip.Dispose() }
+
 & $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:anycpu /optimize+ /debug- /deterministic+ /unsafe+ `
     /langversion:latest /warn:4 /nowarn:1591 `
     "/out:$out\Cursors.exe" "/win32manifest:$root\app.manifest" "/win32icon:$icon" `
-    @refs @fonts @sources
+    @refs @fonts "/resource:$library,packs.zip" @sources
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 
-$size = [math]::Round((Get-Item "$out\Cursors.exe").Length / 1KB)
-Write-Host "Built $out\Cursors.exe ($size KB)"
+$size = [math]::Round((Get-Item "$out\Cursors.exe").Length / 1MB)
+Write-Host "Built $out\Cursors.exe ($size MB)"
 
-# The bundled library lives in packs\ (rebuilt by tools\build-packs.ps1). The exe looks for it in a Packs folder beside
-# itself, so link bin\Packs to it instead of copying ~45 MB. Copying the bin folder elsewhere copies the real files.
-$packs = Join-Path $root 'packs'
-$link = Join-Path $out 'Packs'
-if ((Test-Path $packs) -and -not (Test-Path $link)) {
-    New-Item -ItemType Junction -Path $link -Target $packs | Out-Null
-    Write-Host "Linked $link -> $packs"
-}
-# -Package: dist\Cursors-<version>-windows.zip with the exe, the library and the docs, plus its SHA-256.
 if ($Package) {
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo("$out\Cursors.exe").ProductVersion
     if (-not $version) { throw 'Cursors.exe has no version (see src\AssemblyInfo.cs).' }
-    if (-not (Test-Path (Join-Path $packs 'NOTICE.md'))) { throw 'packs\ is missing; run tools\build-packs.ps1 first.' }
 
     $dist = Join-Path $root 'dist'
-    $name = "Cursors-$version"
-    $stage = Join-Path $dist $name
+    $stage = Join-Path $dist "Cursors-$version"
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Force $stage | Out-Null
+    Copy-Item "$out\Cursors.exe" $dist
     Copy-Item "$out\Cursors.exe" $stage
-    Copy-Item $packs (Join-Path $stage 'Packs') -Recurse
-    foreach ($doc in 'LICENSE', 'README.md', 'CHANGELOG.md') {
-        if (Test-Path (Join-Path $root $doc)) { Copy-Item (Join-Path $root $doc) $stage }
-    }
+    foreach ($doc in 'LICENSE', 'README.md', 'CHANGELOG.md') { Copy-Item (Join-Path $root $doc) $stage }
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = Join-Path $dist "$name-windows.zip"
+    $zip = Join-Path $dist "Cursors-$version-windows.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
-    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256" -Encoding Ascii
-    Write-Host "Packaged $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB), SHA-256 $hash"
+    foreach ($file in (Join-Path $dist 'Cursors.exe'), $zip) {
+        $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host "Packaged $file ($([math]::Round((Get-Item $file).Length / 1MB, 1)) MB), SHA-256 $hash"
+    }
 }
 
 if ($Run) { Start-Process "$out\Cursors.exe" }

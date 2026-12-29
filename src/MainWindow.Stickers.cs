@@ -362,7 +362,11 @@ internal sealed partial class MainWindow
     {
         int size = (int)Math.Round(CursorScheme.PointerSize * unit);
         if (pack.Kind != PackKind.Catalog)
-            return pack.SourcePathFor(CursorPack.Arrow) is string file ? Native.LoadImage(IntPtr.Zero, file, Native.IMAGE_CURSOR, size, size, Native.LR_LOADFROMFILE) : IntPtr.Zero;
+        {
+            if (pack.FileFor(CursorPack.Arrow) is not string file) return IntPtr.Zero;
+            Bundle.Unpack(file);
+            return Native.LoadImage(IntPtr.Zero, file, Native.IMAGE_CURSOR, size, size, Native.LR_LOADFROMFILE);
+        }
 
         // Not downloaded yet, so from the picture its site has of it.
         if (CommunityCatalog.CachedImage(pack.CatalogPicture) is not string image || CursorDecoder.ReadImage(image, out var dots, out var hotspot) == null) return IntPtr.Zero;

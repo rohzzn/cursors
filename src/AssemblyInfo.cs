@@ -7,7 +7,10 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("Cursors")]
 [assembly: AssemblyCompany("Rohan")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Rohan. MIT License.")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
-[assembly: AssemblyInformationalVersion("2.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyInformationalVersion("2.1.0")]
 [assembly: ComVisible(false)]
+
+// It's started from wherever it was downloaded to, so no file beside it may pass for a part of Windows.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
