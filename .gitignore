@@ -2,6 +2,11 @@
 bin/
 obj/
 dist/
+__pycache__/
+
+# The font may be used in the app but not passed on in a repository
+fonts/*.ttf
+fonts/*.otf
 
 # Editors
 .vs/

@@ -5,6 +5,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Cursors</AssemblyName>
     <RootNamespace>Cursors</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -18,18 +19,27 @@
 
   <ItemGroup>
     <Compile Include="src\**\*.cs" />
+    <!-- The letters, when they're there: see fonts\README.md. -->
+    <EmbeddedResource Include="fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <!-- The packet it comes in: pictures made by tools\packet. -->
+    <EmbeddedResource Include="packet\*.jpg" LogicalName="packet/%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- The bundled library, copied next to the exe as Packs\ (rebuilt with tools\build-packs.ps1). -->
-  <ItemGroup>
-    <None Include="packs\**\*" Link="Packs\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+  <!-- The bundled library goes into the exe as one zip (rebuilt with tools\build-packs.ps1). -->
+  <Target Name="ZipPacks" BeforeTargets="BeforeBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ZipDirectory SourceDirectory="packs" DestinationFile="$(IntermediateOutputPath)packs.zip" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)packs.zip" LogicalName="packs.zip" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Web.Extensions" />
     <Reference Include="Microsoft.VisualBasic" />
   </ItemGroup>
 

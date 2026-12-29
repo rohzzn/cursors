@@ -12,3 +12,5 @@
 *.ani binary
 *.ico binary
 *.png binary
+*.jpg binary
+*.gif binary

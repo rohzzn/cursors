@@ -11,6 +11,16 @@ internal static class CursorScheme
 {
     private const string KeyPath = @"Control Panel\Cursors";
 
+    /// <summary>How large pointers are at 100%, which people can change in Windows' settings.</summary>
+    public static int PointerSize
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(KeyPath);
+            return key?.GetValue("CursorBaseSize") is int size && size >= 32 && size <= 256 ? size : 32;
+        }
+    }
+
     /// <summary>
     /// Writes every role to the registry and asks Windows to reload system cursors. Windows reads the same
     /// values at sign-in, so the choice survives restarts without any helper process.

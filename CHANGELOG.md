@@ -1,23 +1,58 @@
+> [简体中文](CHANGELOG_CN.md) | English
+
 # Changelog
 
 All notable changes to Cursors are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-**Languages:** [English](CHANGELOG.md) · **[简体中文（中文版更新日志）](CHANGELOG.zh-CN.md)** — full Simplified Chinese translation available.
-
-## [1.3.0] - 2026-11-14
+## [2.2.0] - 2026-12-29
 
 ### Added
 
-- **Simplified Chinese.** The whole interface is translated, including the title bar, sidebar, menus, toasts, empty states, dialogs, file picker and import errors. Pack category ids stay in English internally, so switching languages never reshuffles the library.
-- **Language picker.** A globe button in the title bar offers Use system language (the default), 简体中文 or English. Switching is instant and needs no restart; the choice is saved in `settings.ini`. Chinese text uses Microsoft YaHei UI.
-- **Light and dark themes.** A complete light palette alongside the original dark one, with inverted selection, badge and primary-button states instead of a crude colour inversion.
-- **Follows Windows.** The sun/moon button offers Use system theme (the default), Light or Dark. In system mode the app reads `AppsUseLightTheme` and listens for `WM_SETTINGCHANGE` / `WM_THEMECHANGED`, so an already-open window changes skin the moment the Windows setting changes. `Ctrl`+`Shift`+`T` opens the menu.
-- **Native chrome follows along.** Popup menus, the DWM immersive frame, caption and border colours switch with the app instead of staying dark.
-- **使用说明.txt** in the release zip, with a short Chinese quick start.
+- **It comes in a packet.** The first time you open `Cursors.exe`, there's a foil packet of pointers with one key below it: **install**. Click it, and the packet tears open, the stickers fly to their places, and you're in the app. Nothing is written to the disk before that click, and admin rights aren't needed.
+- **A place of its own.** Installed, Cursors is in `%LOCALAPPDATA%\Programs\Cursors`, so the file you downloaded can go.
+- **In Windows' list of apps.** You can remove it there. The pointer you had before Cursors comes back, the app takes its shortcuts, settings and files with it, and packs you added yourself go to the Recycle Bin.
+- **`--portable`** runs it from where the file is, without installing it.
 
 ### Changed
 
-- `build.ps1` accepts a `CURSORS_CSC` environment variable pointing at a Roslyn `csc.exe`, so the release can be built and packaged on a machine without Visual Studio or the .NET SDK.
+- **Opening a newer download** replaces the version that's installed. One that's installed already just opens.
+- **`Cursors.exe --uninstall`** asks first now, and removes everything. With `--quiet` it doesn't ask.
+
+2.0 and 2.1 stay where they are when they update with their key.
+
+## [2.1.0] - 2026-12-29
+
+### Changed
+
+- **One file.** Download `Cursors.exe` and open it. All 60 packs are inside, so there's no zip to extract and no `Packs` folder to keep next to it. A pack is only written to the disk when you point at it or use it.
+- **Updates are one file too.** The key downloads `Cursors.exe` and puts it in the place of the old one. Coming from 2.0.0, it also clears away the `Packs` folder that isn't needed any more.
+
+### Fixed
+
+- **A second download.** The shortcuts in the Start menu and on the desktop now follow a file that the browser called `Cursors (1).exe`.
+
+## [2.0.0] - 2026-12-28
+
+### Added
+
+- **Try before you pick.** The mouse wears the pointer of the pack it's over, and takes it off again when it moves on.
+- **Updates in one click.** Once a day Cursors asks GitHub for a newer version. If there is one, a yellow **update** key appears, and a click downloads, checks and installs it. `updates=0` in `settings.ini` turns the daily look off.
+
+### Changed
+
+- **A new window.** Packs are stickers on a blue sheet instead of cards in a dark list. There are three pages, **built in**, **community** and **mine**, and a search. The window opens with the pack you're using near the front and the most colorful ones next to it.
+- **Search looks everywhere.** It goes through the built-in packs, the community sets and your own at once, whichever page is open, and matching names come first.
+- **Community sets go on right away.** A set you click is on your mouse in this window while it downloads.
+- **Your own packs start with the newest.**
+
+### Removed
+
+- **Sidebar, sort and filters.** The pages and the search take their place.
+- **Restore default.** The Windows cursors are the very first pack under **built in**, and `Cursors.exe --restore` still works.
+
+### Fixed
+
+- **Empty pictures.** A pointer whose file has an empty size in it, or an animation that starts with an empty frame, shows its picture now.
 
 ## [1.2.0] - 2026-09-15
 

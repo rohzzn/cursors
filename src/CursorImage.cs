@@ -4,49 +4,13 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Cursors;
 
-/// <summary>Pre-scaled preview frames for a .cur or .ani file.</summary>
-internal sealed class CursorPreview : IDisposable
-{
-    public Bitmap[] Frames { get; }
-    public int[] Sequence { get; }
-    public int[] DurationsMs { get; }
-    public int TotalMs { get; }
-    public bool IsAnimated => Sequence.Length > 1;
-
-    public CursorPreview(Bitmap[] frames, int[] sequence, int[] durations)
-    {
-        Frames = frames;
-        Sequence = sequence;
-        DurationsMs = durations;
-        int total = 0;
-        foreach (int d in durations) total += d;
-        TotalMs = Math.Max(1, total);
-    }
-
-    public Bitmap FrameAt(long elapsedMs)
-    {
-        if (!IsAnimated) return Frames[0];
-        long t = elapsedMs % TotalMs;
-        for (int i = 0; i < Sequence.Length; i++)
-        {
-            t -= DurationsMs[i];
-            if (t < 0) return Frames[Sequence[i]];
-        }
-        return Frames[Sequence[Sequence.Length - 1]];
-    }
-
-    public void Dispose()
-    {
-        foreach (var f in Frames) f.Dispose();
-    }
-}
-
-/// <summary>Minimal, dependency-free decoder for Windows cursor files (ICO/CUR containers and RIFF ACON animations).</summary>
+/// <summary>Minimal, dependency-free reader of Windows cursor files (ICO/CUR containers and RIFF ACON animations).</summary>
 internal static class CursorDecoder
 {
     private sealed class RawImage
@@ -55,31 +19,24 @@ internal static class CursorDecoder
         public int[] Pixels; // straight (non-premultiplied) ARGB
     }
 
-    // Colour used for "invert screen" pixels of monochrome cursors, as they would appear on a dark surface.
-    private const int InvertColor = unchecked((int)0xFFE4E4E4);
+    /// <summary>Up to this size a cursor is made of dots you can count, so it's enlarged dot by dot.</summary>
+    private const int SmallestSmooth = 49;
 
-    public static CursorPreview CreatePreview(string path, int boxPx)
+    // Colour used for "invert screen" pixels of monochrome cursors, as they would appear on white paper.
+    private const int InvertColor = unchecked((int)0xFF17171C);
+
+    /// <summary>The picture of a .cur or .ani file for a sticker, or null. Of an animation it's the first frame with something in it.</summary>
+    /// <param name="size">How large the pointer is going to be, in pixels.</param>
+    /// <param name="detail">How many times as large a picture it asks for, if there is one.</param>
+    /// <param name="smooth">Smooths even the smallest ones, which suits drawings that were only made small.</param>
+    public static PointerPicture Read(string path, float size, float detail, bool smooth)
     {
         try
         {
-            byte[] data = File.ReadAllBytes(path);
-            var frames = new List<RawImage>();
-            int[] sequence, durations;
-
-            if (data.Length >= 12 && Ascii(data, 0) == "RIFF" && Ascii(data, 8) == "ACON")
-            {
-                if (!ParseAni(data, boxPx, frames, out sequence, out durations)) return null;
-            }
-            else
-            {
-                var img = DecodeIconGroup(data, 0, data.Length, boxPx);
-                if (img == null) return null;
-                frames.Add(img);
-                sequence = new[] { 0 };
-                durations = new[] { 1000 };
-            }
-
-            return Render(frames, sequence, durations, boxPx);
+            byte[] data = Bundle.Read(path);
+            bool moves = data.Length >= 12 && Ascii(data, 0) == "RIFF" && Ascii(data, 8) == "ACON";
+            if (!moves) return Read(data, 0, data.Length, size, detail, smooth);
+            return Frames(data).Select(f => Read(data, f.Key, f.Value, size, detail, smooth)).FirstOrDefault(p => p != null);
         }
         catch
         {
@@ -87,39 +44,157 @@ internal static class CursorDecoder
         }
     }
 
-    /// <summary>Preview of a plain image, such as a cursor site's PNG rendering, scaled like a cursor file's preview.</summary>
-    public static CursorPreview CreateImagePreview(string path, int boxPx)
+    private static PointerPicture Read(byte[] data, int start, int length, float size, float detail, bool smooth)
     {
         try
         {
-            using var stream = new MemoryStream(File.ReadAllBytes(path));
-            using var source = new Bitmap(stream);
-            using var argb = source.Clone(new Rectangle(0, 0, source.Width, source.Height), PixelFormat.Format32bppArgb);
-            var img = new RawImage { Width = argb.Width, Height = argb.Height, Pixels = new int[argb.Width * argb.Height] };
-            var bd = argb.LockBits(new Rectangle(0, 0, argb.Width, argb.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
+            var sizes = Sizes(data, start, length);
+            var image = DecodeIconGroup(data, start, length, (int)(size * detail));
+            // Some files have a size in them that nobody drew anything in, so then it's the largest of the others.
+            for (int i = sizes.Count - 1; i >= 0 && (image == null || Box(image).IsEmpty); i--) image = DecodeIconGroup(data, start, length, sizes[i]);
+            if (image == null) return null;
+            if (!FewColours(image)) return Trim(image, dots: !smooth && sizes[sizes.Count - 1] < SmallestSmooth);
+
+            // Drawn in one or two colours: of its sizes, the one that fills the space best in whole steps.
+            PointerPicture best = null;
+            float bestSize = 0;
+            foreach (int candidate in sizes)
             {
-                for (int y = 0; y < img.Height; y++)
-                    Marshal.Copy(bd.Scan0 + y * bd.Stride, img.Pixels, y * img.Width, img.Width);
+                var picture = DecodeIconGroup(data, start, length, candidate) is RawImage raw && FewColours(raw) ? Trim(raw, dots: true) : null;
+                if (picture == null) continue;
+                int side = Math.Max(picture.Width, picture.Height);
+                float grown = side * (float)Math.Floor(size / side * 1.12f);
+                if (best != null && grown <= bestSize + 0.5f) continue;
+                best = picture;
+                bestSize = grown;
             }
-            finally
-            {
-                argb.UnlockBits(bd);
-            }
-            RemoveHotspotMark(img);
-            return Render(new List<RawImage> { img }, new[] { 0 }, new[] { 1000 }, boxPx);
+            return bestSize > 0 ? best : Trim(image, dots: false);
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary>A plain image, such as a cursor site's PNG rendering, and the dot in it that points if that can be seen.</summary>
+    public static PointerPicture ReadImage(string path, out Bitmap pointer, out Point hotspot)
+    {
+        pointer = null;
+        hotspot = Point.Empty;
+        try
+        {
+            using var stream = new MemoryStream(File.ReadAllBytes(path));
+            using var source = new Bitmap(stream);
+            var img = ToRaw(source);
+            Point? mark = RemoveHotspotMark(img);
+            var picture = Trim(img, dots: Math.Max(img.Width, img.Height) < SmallestSmooth);
+            if (picture == null) return null;
+            pointer = AsPointer(img, mark, out hotspot);
+            return picture;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private const int PointerSize = 32;
+
+    /// <summary>
+    /// The site shows a pointer of 32 dots in the middle of a larger picture; this is those 32 again. Without a mark
+    /// for the dot that points, it's the first one from the top left, as with most arrows.
+    /// </summary>
+    private static Bitmap AsPointer(RawImage img, Point? mark, out Point hotspot)
+    {
+        var box = Box(img);
+        if (mark == null)
+        {
+            int nearest = int.MaxValue;
+            mark = box.Location;
+            for (int y = box.Top; y < box.Bottom; y++)
+                for (int x = box.Left; x < box.Right; x++)
+                    if ((uint)img.Pixels[y * img.Width + x] >> 24 > 90 && x - box.X + y - box.Y < nearest)
+                    {
+                        nearest = x - box.X + y - box.Y;
+                        mark = new Point(x, y);
+                    }
+        }
+        int side = Math.Max(PointerSize, Math.Max(box.Width, box.Height));
+        int left = Math.Min(mark.Value.X, Math.Max(0, Math.Min(img.Width - side, box.X - (side - box.Width) / 2)));
+        int top = Math.Min(mark.Value.Y, Math.Max(0, Math.Min(img.Height - side, box.Y - (side - box.Height) / 2)));
+        hotspot = new Point(mark.Value.X - left, mark.Value.Y - top);
+        using var whole = ToBitmap(img);
+        var pointer = new Bitmap(side, side, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(pointer);
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.DrawImage(whole, new Rectangle(0, 0, side, side), new Rectangle(left, top, side, side), GraphicsUnit.Pixel);
+        return pointer;
+    }
+
+    private static List<int> Sizes(byte[] d, int offset, int length)
+    {
+        var sizes = new List<int>();
+        if (length < 6) return sizes;
+        int count = BitConverter.ToUInt16(d, offset + 4);
+        for (int i = 0; i < count && 6 + (i + 1) * 16 <= length; i++)
+        {
+            int e = offset + 6 + i * 16, size = Math.Max(d[e] == 0 ? 256 : d[e], d[e + 1] == 0 ? 256 : d[e + 1]);
+            if (!sizes.Contains(size)) sizes.Add(size);
+        }
+        sizes.Sort();
+        return sizes;
+    }
+
+    private static bool FewColours(RawImage img)
+    {
+        var seen = new HashSet<int>();
+        foreach (int pixel in img.Pixels)
+            if ((uint)pixel >> 24 > 12 && seen.Add(pixel & 0xFFFFFF) && seen.Count > 4) return false;
+        return seen.Count > 0;
+    }
+
+    /// <summary>The part of the picture with anything in it.</summary>
+    private static Rectangle Box(RawImage f)
+    {
+        int minX = f.Width, minY = f.Height, maxX = -1, maxY = -1;
+        for (int y = 0; y < f.Height; y++)
+        {
+            int row = y * f.Width;
+            for (int x = 0; x < f.Width; x++)
+            {
+                if ((uint)f.Pixels[row + x] >> 24 <= 12) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        return maxX < 0 ? Rectangle.Empty : new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    private static PointerPicture Trim(RawImage f, bool dots)
+    {
+        var box = Box(f);
+        if (box.IsEmpty) return null;
+        var pixels = new int[box.Width * box.Height];
+        for (int y = 0; y < box.Height; y++)
+        {
+            for (int x = 0; x < box.Width; x++)
+            {
+                uint p = (uint)f.Pixels[(box.Y + y) * f.Width + box.X + x], a = p >> 24;
+                pixels[y * box.Width + x] = (int)(a << 24 | (p >> 16 & 255) * a / 255 << 16 | (p >> 8 & 255) * a / 255 << 8 | (p & 255) * a / 255);
+            }
+        }
+        return new PointerPicture { Width = box.Width, Height = box.Height, Pixels = pixels, Dots = dots };
     }
 
     // rw-designer's cursor previews mark the hotspot with a dotted gray cross: #7F7F7F dots 2, 4, 6 and 8 px from it
     // along each axis, fading out, drawn where the cursor is transparent. It isn't part of the cursor, so it goes.
     private static readonly int[] HotspotMarkAlpha = { 0xFF, 0xFF, 0x9F, 0x3E };
 
-    private static void RemoveHotspotMark(RawImage img)
+    private static Point? RemoveHotspotMark(RawImage img)
     {
         int bestScore = 0, bestX = 0, bestY = 0;
         for (int y = 0; y < img.Height; y++)
@@ -138,7 +213,7 @@ internal static class CursorDecoder
                 bestY = y;
             }
         }
-        if (bestScore < 3) return;
+        if (bestScore < 3) return null;
         for (int i = 0; i < HotspotMarkAlpha.Length; i++)
         {
             int d = 2 * (i + 1);
@@ -147,6 +222,7 @@ internal static class CursorDecoder
             FixMarkDot(img, bestX, bestY - d, 1, 0);
             FixMarkDot(img, bestX, bestY + d, 1, 0);
         }
+        return new Point(bestX, bestY);
     }
 
     /// <summary>
@@ -172,62 +248,6 @@ internal static class CursorDecoder
     private static int IsMarkDot(RawImage img, int x, int y, int alpha) =>
         x >= 0 && y >= 0 && x < img.Width && y < img.Height && img.Pixels[y * img.Width + x] == unchecked((int)((uint)alpha << 24 | 0x7F7F7F)) ? 1 : 0;
 
-    private static CursorPreview Render(List<RawImage> frames, int[] sequence, int[] durations, int boxPx)
-    {
-        // Union of visible bounds across all frames, in canvas fractions, so animations don't jitter.
-        double fx0 = 1, fy0 = 1, fx1 = 0, fy1 = 0;
-        foreach (var f in frames)
-        {
-            int minX = f.Width, minY = f.Height, maxX = -1, maxY = -1;
-            for (int y = 0; y < f.Height; y++)
-            {
-                int row = y * f.Width;
-                for (int x = 0; x < f.Width; x++)
-                {
-                    if ((uint)f.Pixels[row + x] >> 24 <= 12) continue;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
-            }
-            if (maxX < 0) continue;
-            fx0 = Math.Min(fx0, (double)minX / f.Width);
-            fy0 = Math.Min(fy0, (double)minY / f.Height);
-            fx1 = Math.Max(fx1, (double)(maxX + 1) / f.Width);
-            fy1 = Math.Max(fy1, (double)(maxY + 1) / f.Height);
-        }
-        if (fx1 <= fx0 || fy1 <= fy0) { fx0 = fy0 = 0; fx1 = fy1 = 1; }
-
-        var reference = frames[0];
-        double bw = (fx1 - fx0) * reference.Width, bh = (fy1 - fy0) * reference.Height;
-        double scale = boxPx / Math.Max(bw, bh);
-        int outW = Math.Max(1, (int)Math.Round(bw * scale));
-        int outH = Math.Max(1, (int)Math.Round(bh * scale));
-
-        var bitmaps = new Bitmap[frames.Count];
-        using var attrs = new ImageAttributes();
-        attrs.SetWrapMode(WrapMode.TileFlipXY);
-
-        for (int i = 0; i < frames.Count; i++)
-        {
-            var f = frames[i];
-            using var src = ToBitmap(f);
-            var dst = new Bitmap(outW, outH, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(dst))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.CompositingQuality = CompositingQuality.HighQuality;
-                float sx = (float)(fx0 * f.Width), sy = (float)(fy0 * f.Height);
-                float sw = (float)((fx1 - fx0) * f.Width), sh = (float)((fy1 - fy0) * f.Height);
-                g.DrawImage(src, new Rectangle(0, 0, outW, outH), sx, sy, sw, sh, GraphicsUnit.Pixel, attrs);
-            }
-            bitmaps[i] = dst;
-        }
-        return new CursorPreview(bitmaps, sequence, durations);
-    }
-
     private static Bitmap ToBitmap(RawImage img)
     {
         var bmp = new Bitmap(img.Width, img.Height, PixelFormat.Format32bppArgb);
@@ -244,17 +264,15 @@ internal static class CursorDecoder
         return bmp;
     }
 
-    private static bool ParseAni(byte[] d, int boxPx, List<RawImage> frames, out int[] sequence, out int[] durations)
+    /// <summary>Where the frames of an animation are inside its file, and how long, beginning with the one it starts with.</summary>
+    private static List<KeyValuePair<int, int>> Frames(byte[] d)
     {
-        sequence = null;
-        durations = null;
-        int nSteps = 0, dispRate = 6;
-        int[] rates = null, seq = null;
+        int first = 0;
         var icons = new List<KeyValuePair<int, int>>();
 
-        void Walk(int start, int end)
+        void Walk(int from, int end)
         {
-            int p = start;
+            int p = from;
             while (p + 8 <= end)
             {
                 string id = Ascii(d, p);
@@ -266,18 +284,8 @@ internal static class CursorDecoder
                     case "LIST":
                         if (len >= 4) Walk(body + 4, body + len);
                         break;
-                    case "anih":
-                        if (len >= 36)
-                        {
-                            nSteps = BitConverter.ToInt32(d, body + 8);
-                            dispRate = BitConverter.ToInt32(d, body + 28);
-                        }
-                        break;
-                    case "rate":
-                        rates = ReadInts(d, body, len / 4);
-                        break;
                     case "seq ":
-                        seq = ReadInts(d, body, len / 4);
+                        if (len >= 4) first = BitConverter.ToInt32(d, body);
                         break;
                     case "icon":
                         icons.Add(new KeyValuePair<int, int>(body, len));
@@ -287,55 +295,19 @@ internal static class CursorDecoder
             }
         }
 
-        int riffEnd = Math.Min(d.Length, 8 + Math.Max(0, BitConverter.ToInt32(d, 4)));
-        Walk(12, riffEnd);
-        if (icons.Count == 0) return false;
-
-        var map = new int[icons.Count];
-        for (int i = 0; i < icons.Count; i++)
-        {
-            var img = DecodeIconGroup(d, icons[i].Key, icons[i].Value, boxPx);
-            if (img == null)
-            {
-                map[i] = -1;
-                continue;
-            }
-            map[i] = frames.Count;
-            frames.Add(img);
-        }
-        if (frames.Count == 0) return false;
-
-        int steps = seq?.Length ?? (rates?.Length ?? (nSteps > 0 ? nSteps : icons.Count));
-        var outSeq = new List<int>(steps);
-        var outDur = new List<int>(steps);
-        for (int i = 0; i < steps; i++)
-        {
-            int src = seq != null ? seq[i] : i;
-            int idx = src >= 0 && src < map.Length ? map[src] : -1;
-            if (idx < 0) continue;
-            int jiffies = rates != null && i < rates.Length ? rates[i] : dispRate;
-            outSeq.Add(idx);
-            outDur.Add(Math.Max(16, jiffies * 1000 / 60));
-        }
-        if (outSeq.Count == 0)
-        {
-            outSeq.Add(0);
-            outDur.Add(1000);
-        }
-        sequence = outSeq.ToArray();
-        durations = outDur.ToArray();
-        return true;
+        Walk(12, Math.Min(d.Length, 8 + Math.Max(0, BitConverter.ToInt32(d, 4))));
+        if (first > 0 && first < icons.Count) icons.Insert(0, icons[first]);
+        return icons;
     }
 
-    /// <summary>Picks the best image in an ICO/CUR directory for the preview size and decodes it.</summary>
-    private static RawImage DecodeIconGroup(byte[] d, int offset, int length, int boxPx)
+    /// <summary>Decodes the smallest image in an ICO/CUR directory that is at least so large, or else the largest.</summary>
+    private static RawImage DecodeIconGroup(byte[] d, int offset, int length, int need)
     {
         if (length < 6 || offset + length > d.Length) return null;
         int type = BitConverter.ToUInt16(d, offset + 2);
         int count = BitConverter.ToUInt16(d, offset + 4);
         if ((type != 1 && type != 2) || count == 0 || 6 + count * 16 > length) return null;
 
-        int need = (int)(boxPx * 1.5);
         int best = -1, bestSize = 0, bestDepth = 0;
         bool bestFits = false;
         for (int i = 0; i < count; i++)
@@ -376,13 +348,13 @@ internal static class CursorDecoder
     {
         using var ms = new MemoryStream(d, off, len, false);
         using var png = new Bitmap(ms);
-        int w = png.Width, h = png.Height;
-        using var argb = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(argb))
-        {
-            g.CompositingMode = CompositingMode.SourceCopy;
-            g.DrawImage(png, 0, 0, w, h);
-        }
+        return ToRaw(png);
+    }
+
+    private static RawImage ToRaw(Bitmap source)
+    {
+        int w = source.Width, h = source.Height;
+        using var argb = source.Clone(new Rectangle(0, 0, w, h), PixelFormat.Format32bppArgb);
         var img = new RawImage { Width = w, Height = h, Pixels = new int[w * h] };
         var bd = argb.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
@@ -492,11 +464,4 @@ internal static class CursorDecoder
         off + 8 <= d.Length && d[off] == 0x89 && d[off + 1] == 0x50 && d[off + 2] == 0x4E && d[off + 3] == 0x47;
 
     private static string Ascii(byte[] d, int off) => off + 4 <= d.Length ? Encoding.ASCII.GetString(d, off, 4) : "";
-
-    private static int[] ReadInts(byte[] d, int off, int count)
-    {
-        var result = new int[count];
-        for (int i = 0; i < count; i++) result[i] = BitConverter.ToInt32(d, off + i * 4);
-        return result;
-    }
 }

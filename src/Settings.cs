@@ -11,10 +11,12 @@ internal static class AppPaths
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Cursors");
 
     public static readonly string PacksDir = Path.Combine(DataDir, "Packs");
-    public static readonly string BundledInstallDir = Path.Combine(DataDir, "Bundled");
-    public static readonly string BundledSourceDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Packs");
+    public static readonly string BundledDir = Path.Combine(DataDir, "Bundled");
     public static readonly string SettingsFile = Path.Combine(DataDir, "settings.ini");
     public static readonly string PreviousFile = Path.Combine(DataDir, "previous.ini");
+
+    /// <summary>Whether a file is one of the app's own, which would be gone with it.</summary>
+    public static bool IsOurs(string file) => file != null && CursorScheme.Normalize(file).StartsWith(CursorScheme.Normalize(DataDir) + "\\", StringComparison.Ordinal);
 }
 
 /// <summary>Tiny key=value store. Holds only UI state; the cursor itself persists in the Windows registry.</summary>
@@ -25,8 +27,8 @@ internal static class IniFile
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            if (!File.Exists(path)) return values;
-            foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+            if (!Bundle.Has(path)) return values;
+            foreach (string line in Bundle.ReadLines(path))
             {
                 int eq = line.IndexOf('=');
                 if (eq > 0) values[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();

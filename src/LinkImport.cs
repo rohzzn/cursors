@@ -12,7 +12,6 @@ internal sealed class LinkImportResult
 {
     public ImportResult Import;
     public string Error;
-    public ImportError ErrorId;
     public string License;
 }
 
@@ -24,7 +23,12 @@ internal sealed class LinkImportResult
 internal static class LinkImport
 {
     private const long MaxDownloadBytes = 50L * 1024 * 1024, MaxPageBytes = 4L * 1024 * 1024;
-    private const string UserAgent = "Cursors/1.1 (+https://github.com/rohzzn/cursors)";
+    private static readonly string UserAgent = "Cursors/" + typeof(LinkImport).Assembly.GetName().Version.ToString(2) + " (+https://github.com/rohzzn/cursors)";
+
+    /// <summary>What went wrong when the site doesn't have the page (any more).</summary>
+    public static string NotFound => Ui.PageNotFound;
+
+    private static string TooLarge => Ui.TooLarge;
 
     static LinkImport()
     {
@@ -36,6 +40,7 @@ internal static class LinkImport
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         }
+        ServicePointManager.DefaultConnectionLimit = 6; // it's two to a site otherwise, and a set would wait behind pictures
     }
 
     public static bool LooksLikeLink(string text) =>
@@ -43,33 +48,33 @@ internal static class LinkImport
 
     public static LinkImportResult Import(string link, string author = null)
     {
-        if (!LooksLikeLink(link)) return Fail(ImportError.NotALink);
+        if (!LooksLikeLink(link)) return Fail(Ui.NotALink);
         var page = new Uri(link.Trim());
         string temp = Path.Combine(Path.GetTempPath(), "Cursors-link-" + Guid.NewGuid().ToString("N"));
         try
         {
             var details = new ImportDetails { Url = page.AbsoluteUri, Author = author ?? SiteName(page) };
-            var file = ResolveDownload(page, details, out ImportError error);
+            var file = ResolveDownload(page, details, out string error);
             if (file == null) return Fail(error);
 
             string name = SafeFileName(Uri.UnescapeDataString(Path.GetFileName(file.AbsolutePath)));
-            if (!IsCursorDownload(name)) return Fail(ImportError.NotCursorFile);
+            if (!IsCursorDownload(name)) return Fail(Ui.NoPointersBehindLink);
             Directory.CreateDirectory(temp);
             string path = Path.Combine(temp, name);
-            Download(file, path);
+            Download(file, path, MaxDownloadBytes);
             return new LinkImportResult { Import = PackLibrary.Import(new[] { path }, details), License = details.License };
         }
         catch (WebException ex)
         {
-            return Describe(ex);
+            return Fail(Describe(ex));
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex)
         {
-            return Fail(ImportError.TooLarge);
+            return Fail(ex.Message);
         }
         catch (Exception)
         {
-            return Fail(ImportError.ImportFailed);
+            return Fail(Ui.CouldNotGetFromLink);
         }
         finally
         {
@@ -81,8 +86,7 @@ internal static class LinkImport
         }
     }
 
-    private static LinkImportResult Fail(ImportError id, params object[] args) =>
-        new() { ErrorId = id, Error = L.ImportMessage(id, args) };
+    private static LinkImportResult Fail(string error) => new() { Error = error };
 
     private static bool IsCursorDownload(string fileName)
     {
@@ -90,9 +94,9 @@ internal static class LinkImport
         return ext == ".zip" || ext == ".cur" || ext == ".ani";
     }
 
-    private static Uri ResolveDownload(Uri page, ImportDetails details, out ImportError error)
+    private static Uri ResolveDownload(Uri page, ImportDetails details, out string error)
     {
-        error = ImportError.None;
+        error = null;
         if (IsCursorDownload(page.AbsolutePath)) return page;
 
         string html = GetPage(page);
@@ -101,7 +105,7 @@ internal static class LinkImport
         details.RoleFiles = PageRoles(html);
         // A set page offers the whole set as one zip; a single cursor's page links just that cursor.
         var link = FindLink(html, page, "/cursor-downloadset/", ".zip") ?? FindLink(html, page, "/cursor-download/", ".cur", ".ani");
-        if (link == null) error = ImportError.NoDownloadOnPage;
+        if (link == null) error = Ui.NoPointersOnPage;
         return link;
     }
 
@@ -198,16 +202,17 @@ internal static class LinkImport
         return buffer.ToArray();
     }
 
-    private static void Download(Uri uri, string path)
+    public static void Download(Uri uri, string path, long limit, Action<float> progress = null)
     {
         using var response = (HttpWebResponse)Request(uri).GetResponse();
-        if (response.ContentLength > MaxDownloadBytes) throw new InvalidDataException(L.ImportMessage(ImportError.TooLarge));
+        if (response.ContentLength > limit) throw new InvalidDataException(TooLarge);
         using var stream = response.GetResponseStream();
         using var file = File.Create(path);
-        Copy(stream, file, MaxDownloadBytes);
+        long size = response.ContentLength; // -1 when the site doesn't say
+        Copy(stream, file, limit, total => progress?.Invoke(size > 0 ? (float)total / size : 0));
     }
 
-    private static void Copy(Stream from, Stream to, long limit)
+    private static void Copy(Stream from, Stream to, long limit, Action<long> progress = null)
     {
         var buffer = new byte[81920];
         long total = 0;
@@ -215,25 +220,22 @@ internal static class LinkImport
         while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
         {
             total += read;
-            if (total > limit) throw new InvalidDataException(L.ImportMessage(ImportError.TooLarge));
+            if (total > limit) throw new InvalidDataException(TooLarge);
             to.Write(buffer, 0, read);
+            progress?.Invoke(total);
         }
     }
 
-    private static LinkImportResult Describe(WebException ex)
+    private static string Describe(WebException ex)
     {
         if (ex.Response is HttpWebResponse http)
+            return http.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone ? NotFound : string.Format(Ui.SiteCannotServe, (int)http.StatusCode);
+        return ex.Status switch
         {
-            if (http.StatusCode == HttpStatusCode.NotFound) return Fail(ImportError.LinkNotFound);
-            return Fail(ImportError.HttpStatus, (int)http.StatusCode, http.StatusDescription);
-        }
-        ImportError id = ex.Status switch
-        {
-            WebExceptionStatus.Timeout => ImportError.Timeout,
-            WebExceptionStatus.NameResolutionFailure or WebExceptionStatus.ConnectFailure => ImportError.NoConnection,
-            WebExceptionStatus.TrustFailure or WebExceptionStatus.SecureChannelFailure => ImportError.SecureConnection,
-            _ => ImportError.DownloadFailed,
+            WebExceptionStatus.Timeout => Ui.SiteTimedOut,
+            WebExceptionStatus.NameResolutionFailure or WebExceptionStatus.ConnectFailure => Ui.NoInternet,
+            WebExceptionStatus.TrustFailure or WebExceptionStatus.SecureChannelFailure => Ui.InsecureConnection,
+            _ => Ui.DownloadFailed,
         };
-        return Fail(id);
     }
 }

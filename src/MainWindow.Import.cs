@@ -1,34 +1,30 @@
 using System;
 using System.Drawing;
+using System.Drawing.Text;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace Cursors;
 
-/// <summary>The Add pack menu and importing a cursor set from a web link.</summary>
+/// <summary>Adding your own: the menu for it, and pointers from a link.</summary>
 internal sealed partial class MainWindow
 {
-    private bool _linkImportBusy;
+    private bool _gettingLink;
 
     private void ShowAddMenu(Card card)
     {
-        var point = MousePosition;
-        if (_keyboardFocus)
-        {
-            var r = Rectangle.Round(ScreenRect(card));
-            point = PointToScreen(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
-        }
-
+        var at = _byKeyboard ? PointToScreen(Point.Round(Middle(card.Index))) : MousePosition;
         IntPtr menu = Native.CreatePopupMenu();
         try
         {
-            Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)1, L.S.AddFromFiles);
-            Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)2, L.S.AddFromLink);
-            Native.SetForegroundWindow(Handle);
-            int command = Native.TrackPopupMenuEx(menu, Native.TPM_RETURNCMD | Native.TPM_RIGHTBUTTON, point.X, point.Y, Handle, IntPtr.Zero);
-            if (command == 1) BrowseForPacks();
-            else if (command == 2) PromptImportLink();
+            Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)1, Ui.FromFiles);
+            Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)2, Ui.FromLink);
+            int picked = Track(menu, at);
+            if (picked == 1) BrowseForPacks();
+            else if (picked == 2) AskForLink();
         }
         finally
         {
@@ -36,18 +32,23 @@ internal sealed partial class MainWindow
         }
     }
 
-    private void PromptImportLink(string link = null)
+    private static string ClipboardLink()
     {
-        if (link == null)
+        try
         {
-            try
-            {
-                string clip = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : null;
-                if (LinkImport.LooksLikeLink(clip)) link = clip;
-            }
-            catch { }
+            string text = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : null;
+            return LinkImport.LooksLikeLink(text) ? text : null;
         }
-        using var dialog = new LinkDialog(_fonts, S, link);
+        catch (Exception)
+        {
+            return null; // another program is holding on to the clipboard
+        }
+    }
+
+    private void AskForLink(string link = null)
+    {
+        using var stamps = new Stamps(Unit);
+        using var dialog = new LinkDialog(stamps, link ?? ClipboardLink());
         if (dialog.ShowDialog(this) == DialogResult.OK) ImportLinkAsync(dialog.Link);
     }
 
@@ -62,110 +63,94 @@ internal sealed partial class MainWindow
                 string text = data.GetData(format) switch
                 {
                     string s => s,
-                    System.IO.MemoryStream ms => format.EndsWith("W") ? System.Text.Encoding.Unicode.GetString(ms.ToArray()) : System.Text.Encoding.Default.GetString(ms.ToArray()),
+                    MemoryStream ms => (format.EndsWith("W") ? Encoding.Unicode : Encoding.Default).GetString(ms.ToArray()),
                     _ => null,
                 };
                 text = text?.Split(new[] { '\0', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
                 if (LinkImport.LooksLikeLink(text)) return text;
             }
-            catch { }
+            catch (Exception) { }
         }
         return null;
     }
 
     private void ImportLinkAsync(string link)
     {
-        if (_linkImportBusy)
+        if (_gettingLink)
         {
-            ShowToast(L.S.ToastStillLink);
+            Say(Ui.StillGetting);
             return;
         }
-        _linkImportBusy = true;
-        ShowToast(L.S.ToastDownloading);
+        _gettingLink = true;
+        Say(Ui.GettingIt, stays: true);
         ThreadPool.QueueUserWorkItem(_ =>
         {
             var result = LinkImport.Import(link);
-            try
+            Post(() =>
             {
-                BeginInvoke((Action)(() =>
-                {
-                    _linkImportBusy = false;
-                    if (result.Error != null)
-                    {
-                        ShowToast(result.Error);
-                        return;
-                    }
-                    OnImported(result.Import);
-                    if (result.Import.AddedIds.Count == 1 && result.License != null &&
-                        _allCards.FirstOrDefault(c => c.Pack?.Id == result.Import.AddedIds[0])?.Pack is CursorPack pack)
-                        ShowToast(L.F(L.S.ToastAddedLicense, pack.Label, result.License));
-                }));
-            }
-            catch (InvalidOperationException) { }
+                _gettingLink = false;
+                Hush();
+                if (result.Error != null) Say(result.Error);
+                else OnImported(result.Import);
+            });
         });
     }
 }
 
-/// <summary>Small dark dialog that asks for a cursor set link.</summary>
+/// <summary>A small window that asks for a link.</summary>
 internal sealed class LinkDialog : Form
 {
+    private static readonly Color FieldInk = Theme.Rgb(0x494A98); // the field's white over the blue
+
     private readonly TextBox _box;
-    private readonly Button _import;
 
     public string Link => _box.Text.Trim();
 
-    public LinkDialog(UiFonts fonts, float s, string link)
+    public LinkDialog(Stamps stamps, string link)
     {
-        int Px(float v) => (int)Math.Round(v * s);
-        Text = L.S.LinkDialogTitle;
+        int Px(float v) => (int)Math.Round(v * stamps.Scale);
+        Text = Ui.AddFromLink;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         ShowInTaskbar = false;
         ShowIcon = false;
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Background;
-        ForeColor = Theme.Text;
-        Font = fonts.Label;
-        ClientSize = new Size(Px(460), Px(168));
+        BackColor = Theme.Deep;
+        ForeColor = Color.White;
+        ClientSize = new Size(Px(460), Px(172));
 
-        Controls.Add(new Label
+        string ask = Ui.LinkHint;
+        Paint += (_, e) =>
         {
-            Text = L.S.LinkDialogHint,
-            ForeColor = Theme.TextSecondary,
-            Bounds = new Rectangle(Px(20), Px(16), Px(420), Px(40)),
-        });
-
-        var frame = new Panel { BackColor = Theme.InputFill, Bounds = new Rectangle(Px(20), Px(62), Px(420), Px(36)) };
-        frame.Paint += (_, e) =>
-        {
-            using var pen = new Pen(_box.Focused ? Theme.InputBorderFocus : Theme.InputBorder);
-            e.Graphics.DrawRectangle(pen, 0, 0, frame.Width - 1, frame.Height - 1);
+            e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+            e.Graphics.DrawString(ask, stamps.Font(ask, Voice.Search), Brushes.White, Px(22), Px(20), StringFormat.GenericTypographic);
         };
-        _box = new TextBox
-        {
-            BorderStyle = BorderStyle.None,
-            BackColor = frame.BackColor,
-            ForeColor = Theme.Text,
-            Text = link ?? "",
-        };
-        _box.Bounds = new Rectangle(Px(10), (frame.Height - _box.PreferredHeight) / 2, frame.Width - Px(20), _box.PreferredHeight);
-        _box.GotFocus += (_, _) => frame.Invalidate();
-        _box.LostFocus += (_, _) => frame.Invalidate();
-        frame.Controls.Add(_box);
-        Controls.Add(frame);
 
-        _import = MakeButton(L.S.LinkImport, primary: true, new Rectangle(Px(340), Px(116), Px(100), Px(32)));
-        _import.DialogResult = DialogResult.OK;
-        var cancel = MakeButton(L.S.LinkCancel, primary: false, new Rectangle(Px(230), Px(116), Px(100), Px(32)));
-        cancel.DialogResult = DialogResult.Cancel;
-        Controls.Add(_import);
-        Controls.Add(cancel);
-        AcceptButton = _import;
+        var field = new Panel { Bounds = new Rectangle(Px(20), Px(54), Px(420), Px(40)) };
+        field.Paint += (_, e) => Fill(e.Graphics, field.ClientRectangle, FieldInk);
+        _box = new TextBox { BorderStyle = BorderStyle.None, BackColor = FieldInk, ForeColor = Color.White, Font = new Font("Segoe UI", Px(16), GraphicsUnit.Pixel), Text = link ?? "", AccessibleName = ask };
+        _box.Bounds = new Rectangle(Px(18), (field.Height - _box.PreferredHeight) / 2, field.Width - Px(36), _box.PreferredHeight);
+        field.Controls.Add(_box);
+        field.Click += (_, _) => _box.Focus();
+        Controls.Add(field);
+
+        var add = new PillButton { Text = Ui.Add, DialogResult = DialogResult.OK, Main = true };
+        var cancel = new PillButton { Text = Ui.Cancel, DialogResult = DialogResult.Cancel };
+        int right = Px(440);
+        foreach (var button in new[] { add, cancel })
+        {
+            button.Font = stamps.Font(button.Text, Voice.Search);
+            int w = (int)stamps.Width(button.Text, Voice.Search) + Px(36);
+            button.Bounds = new Rectangle(right - w, Px(116), w, Px(36));
+            right -= w + Px(4);
+            Controls.Add(button);
+        }
+        AcceptButton = add;
         CancelButton = cancel;
 
-        _box.TextChanged += (_, _) => _import.Enabled = LinkImport.LooksLikeLink(_box.Text);
-        _import.Enabled = LinkImport.LooksLikeLink(_box.Text);
+        _box.TextChanged += (_, _) => add.Enabled = LinkImport.LooksLikeLink(_box.Text);
+        add.Enabled = LinkImport.LooksLikeLink(_box.Text);
         Shown += (_, _) =>
         {
             _box.Focus();
@@ -176,31 +161,55 @@ internal sealed class LinkDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Native.ApplyFrame(Handle, Theme.IsDark, Native.ToColorRef(Theme.FrameBorder), Native.ToColorRef(Theme.Background));
+        Native.ApplyFrame(Handle, Native.ToColorRef(Theme.Deep), caption: true);
     }
 
-    private static Button MakeButton(string text, bool primary, Rectangle bounds)
+    private static void Fill(Graphics g, Rectangle place, Color ink)
     {
-        var button = new Button
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        using var path = Theme.RoundedRect(place, place.Height / 2f);
+        using var brush = new SolidBrush(ink);
+        g.FillPath(brush, path);
+    }
+
+    private sealed class PillButton : Button
+    {
+        public bool Main;
+        private bool _over;
+
+        protected override void OnMouseEnter(EventArgs e)
         {
-            Text = text,
-            Bounds = bounds,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Theme.ChipSelected : Theme.SecondaryButtonFill,
-            ForeColor = primary ? Theme.ChipSelectedText : Theme.Text,
-            UseVisualStyleBackColor = false,
-        };
-        button.FlatAppearance.BorderColor = primary ? Theme.ChipSelected : Theme.SecondaryButtonBorder;
-        button.FlatAppearance.MouseOverBackColor = primary ? Theme.PrimaryButtonHover : Theme.SecondaryButtonHover;
-        button.FlatAppearance.MouseDownBackColor = primary ? Theme.PrimaryButtonPressed : Theme.SecondaryButtonPressed;
-        button.EnabledChanged += (_, _) =>
+            _over = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
         {
-            // Flat buttons keep their colors when disabled, so a disabled Import would still look clickable.
-            bool bright = primary && button.Enabled;
-            button.BackColor = bright ? Theme.ChipSelected : Theme.SecondaryButtonFill;
-            button.FlatAppearance.BorderColor = bright ? Theme.ChipSelected : Theme.SecondaryButtonBorder;
-            button.ForeColor = button.Enabled ? (primary ? Theme.ChipSelectedText : Theme.Text) : Theme.TextInactive;
-        };
-        return button;
+            _over = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Deep);
+            bool filled = Main && Enabled;
+            if (filled) Fill(g, ClientRectangle, Color.White);
+            else if (_over && Enabled) Fill(g, ClientRectangle, FieldInk);
+            if (Focused && ShowFocusCues && !filled)
+            {
+                float line = Height / 18f;
+                using var pen = new Pen(Color.White, line);
+                using var path = Theme.RoundedRect(new RectangleF(line / 2, line / 2, Width - line, Height - line), Height / 2f);
+                g.DrawPath(pen, path);
+            }
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            using var ink = new SolidBrush(filled ? Theme.Deep : Theme.White(Enabled ? 1 : 0.5f));
+            using var format = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+            g.DrawString(Text, Font, ink, new RectangleF(0, 0, Width, Height), format);
+        }
     }
 }

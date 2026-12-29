@@ -25,7 +25,7 @@ internal sealed class ImportDetails
 }
 
 /// <summary>
-/// The library shown in the grid: the Windows styles, installed user schemes, packs imported into
+/// The library shown on the sheet: the Windows styles, installed user schemes, packs imported into
 /// %LOCALAPPDATA%\Cursors\Packs, and a snapshot of whatever was active before the app was first used.
 /// </summary>
 internal sealed class PackLibrary
@@ -70,73 +70,49 @@ internal sealed class PackLibrary
     // ---- Bundled library ---------------------------------------------------------------------------
 
     /// <summary>
-    /// Curated packs shipped in the Packs folder next to the exe. Copies already installed under %LOCALAPPDATA% are
-    /// used as a fallback, so an applied pack still shows up if the app is later run without its Packs folder.
+    /// The packs inside the exe. After them come the ones that are only on the disk, so that a pack in use still shows
+    /// up when a newer version doesn't have it any more.
     /// </summary>
     private static void LoadBundled(List<CursorPack> packs)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string root in new[] { AppPaths.BundledSourceDir, AppPaths.BundledInstallDir })
+        foreach (string dir in Bundle.Folders.Concat(SafeDirectories(AppPaths.BundledDir)))
         {
-            foreach (string dir in SafeDirectories(root))
-            {
-                string folder = Path.GetFileName(dir);
-                if (seen.Contains(folder) || !File.Exists(Path.Combine(dir, PackIni))) continue;
-                var values = IniFile.Read(Path.Combine(dir, PackIni));
-                string Get(string key) => values.TryGetValue(key, out var v) && v.Length > 0 ? v : null;
+            string folder = Path.GetFileName(dir);
+            if (seen.Contains(folder) || !Bundle.Has(Path.Combine(dir, PackIni))) continue;
+            var values = IniFile.Read(Path.Combine(dir, PackIni));
+            string Get(string key) => values.TryGetValue(key, out var v) && v.Length > 0 ? v : null;
 
-                string name = CleanName(Get("name") ?? folder);
-                var pack = new CursorPack
-                {
-                    Id = "bundled:" + folder,
-                    Kind = PackKind.Bundled,
-                    SchemeName = name,
-                    Label = name,
-                    Category = Get("category") ?? "Minimal",
-                    Order = int.TryParse(Get("order"), out int order) ? order : 1000,
-                    Author = Get("author"),
-                    License = Get("license"),
-                    Url = Get("url"),
-                    Folder = dir,
-                    InstallFolder = Path.Combine(AppPaths.BundledInstallDir, folder),
-                };
-                for (int i = 0; i < CursorPack.RoleCount; i++)
-                {
-                    string file = Get(CursorPack.RegistryNames[i]);
-                    if (file == null || Path.GetFileName(file) != file) continue;
-                    pack.SourceFiles[i] = Path.Combine(dir, file);
-                    pack.Values[i] = Path.Combine(pack.InstallFolder, file);
-                }
-                if (pack.PreviewPath == null) continue;
-                seen.Add(folder);
-                packs.Add(pack);
+            string name = CleanName(Get("name") ?? folder);
+            var pack = new CursorPack
+            {
+                Id = "bundled:" + folder,
+                Kind = PackKind.Bundled,
+                SchemeName = name,
+                Label = name,
+                Category = Get("category") ?? "Minimal",
+                Order = int.TryParse(Get("order"), out int order) ? order : 1000,
+                Author = Get("author"),
+                License = Get("license"),
+                Url = Get("url"),
+                Folder = dir,
+            };
+            for (int i = 0; i < CursorPack.RoleCount; i++)
+            {
+                string file = Get(CursorPack.RegistryNames[i]);
+                if (file != null && Path.GetFileName(file) == file) pack.Values[i] = Path.Combine(dir, file);
             }
+            if (pack.PreviewPath == null) continue;
+            seen.Add(folder);
+            packs.Add(pack);
         }
     }
 
-    /// <summary>Copies a bundled pack's files to its install folder (only files that changed).</summary>
+    /// <summary>Puts a built-in pack's files on the disk, together with the licenses, because Windows can't read them inside the exe.</summary>
     public static void Install(CursorPack pack)
     {
-        if (pack.Kind != PackKind.Bundled || pack.InstallFolder == null || pack.Folder == null) return;
-        string source = Path.GetFullPath(pack.Folder).TrimEnd('\\');
-        string target = Path.GetFullPath(pack.InstallFolder).TrimEnd('\\');
-        if (source.Equals(target, StringComparison.OrdinalIgnoreCase)) return;
-
-        Directory.CreateDirectory(target);
-        var files = pack.SourceFiles.Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Concat(new[] { Path.Combine(source, PackIni) });
-        foreach (string file in files)
-        {
-            var src = new FileInfo(file);
-            if (!src.Exists) continue;
-            var dst = new FileInfo(Path.Combine(target, src.Name));
-            if (dst.Exists && dst.Length == src.Length && dst.LastWriteTimeUtc == src.LastWriteTimeUtc) continue;
-            string temp = dst.FullName + ".tmp";
-            File.Copy(src.FullName, temp, true);
-            File.SetLastWriteTimeUtc(temp, src.LastWriteTimeUtc);
-            if (dst.Exists) File.Delete(dst.FullName);
-            File.Move(temp, dst.FullName);
-        }
+        if (pack.Kind != PackKind.Bundled) return;
+        foreach (string file in pack.Values.Where(f => f != null).Append(Path.Combine(pack.Folder, PackIni)).Concat(Bundle.Licenses)) Bundle.Unpack(file);
     }
 
     // ---- Windows styles ------------------------------------------------------------------------
@@ -174,7 +150,7 @@ internal sealed class PackLibrary
         {
             if (!TryWindowsStyle(pack.Values[CursorPack.Arrow], out string style, out int rank)) continue;
             if (style == "aero_arrow" && rank == 0) windowsDefault = pack;
-            // Size variants are redundant with Windows' own pointer size setting, so show one card per style.
+            // Size variants are redundant with Windows' own pointer size setting, so show one per style.
             if (!styles.TryGetValue(style, out var current) || rank < current.Value)
                 styles[style] = new KeyValuePair<CursorPack, int>(pack, rank);
         }
@@ -220,7 +196,7 @@ internal sealed class PackLibrary
             "aero_ns.cur", "aero_ew.cur", "aero_nwse.cur", "aero_nesw.cur", "aero_move.cur", "aero_up.cur", "aero_link.cur",
             "aero_pin.cur", "aero_person.cur",
         };
-        var pack = new CursorPack { Id = "win:default", Kind = PackKind.Windows, SchemeName = "Windows Default", Label = L.S.WindowsDefault };
+        var pack = new CursorPack { Id = "win:default", Kind = PackKind.Windows, SchemeName = "Windows Default", Label = "Windows Default" };
         for (int i = 0; i < files.Length; i++)
             if (files[i].Length > 0) pack.Values[i] = @"%SystemRoot%\cursors\" + files[i];
         return pack;
@@ -262,30 +238,47 @@ internal sealed class PackLibrary
         IniFile.Write(AppPaths.PreviousFile, values);
     }
 
-    private static void LoadPrevious(List<CursorPack> packs, CursorPack fallback)
+    /// <summary>What was on the mouse before this app, or null if that isn't known or its files are gone.</summary>
+    private static CursorPack ReadPrevious()
     {
         var values = IniFile.Read(AppPaths.PreviousFile);
-        if (values.Count == 0) return;
-
         var pack = new CursorPack { Id = "prev", Kind = PackKind.Previous, Category = AddedCategory, Order = -1 };
         for (int i = 0; i < CursorPack.RoleCount; i++)
             if (values.TryGetValue(CursorPack.RegistryNames[i], out var v) && v.Length > 0) pack.Values[i] = v;
-        string preview = pack.PreviewPath;
-        if (preview == null) return;
+        pack.SchemeName = values.TryGetValue("name", out var name) ? name : "";
+        return pack.PreviewPath != null ? pack : null;
+    }
 
-        // Only show the snapshot when no other card already represents those exact cursors.
-        var mine = Enumerable.Range(0, CursorPack.RoleCount)
-            .Select(i => CursorScheme.Normalize(CursorScheme.Effective(pack, fallback, i))).ToArray();
-        foreach (var other in packs)
-            if (Enumerable.Range(0, CursorPack.RoleCount).All(i => CursorScheme.Normalize(CursorScheme.Effective(other, fallback, i)) == mine[i]))
-                return;
+    /// <summary>The same pointers, whatever the two are called.</summary>
+    private static CursorPack Twin(CursorPack pack, IEnumerable<CursorPack> packs, CursorPack fallback)
+    {
+        string[] Files(CursorPack of) => Enumerable.Range(0, CursorPack.RoleCount).Select(i => CursorScheme.Normalize(CursorScheme.Effective(of, fallback, i))).ToArray();
+        var mine = Files(pack);
+        return packs.FirstOrDefault(other => Files(other).SequenceEqual(mine));
+    }
 
-        values.TryGetValue("name", out var name);
-        pack.SchemeName = name ?? "";
+    /// <summary>What goes back on the mouse when the app goes: what was there before it, or else Windows' own.</summary>
+    public CursorPack Before
+    {
+        get
+        {
+            var pack = ReadPrevious();
+            if (pack == null || pack.Values.Any(AppPaths.IsOurs)) return WindowsDefault;
+            return Twin(pack, Packs.Where(p => p.Kind == PackKind.Windows), WindowsDefault) ?? pack;
+        }
+    }
+
+    private static void LoadPrevious(List<CursorPack> packs, CursorPack fallback)
+    {
+        // Only show the snapshot when no other pack already represents those exact cursors.
+        var pack = ReadPrevious();
+        if (pack == null || Twin(pack, packs, fallback) != null) return;
+
+        string name = pack.SchemeName;
         pack.Label = string.IsNullOrWhiteSpace(name) || packs.Any(p => string.Equals(p.Label, name, StringComparison.OrdinalIgnoreCase))
-            ? L.S.PreviousCursors
+            ? "Previous cursors"
             : name;
-        pack.Folder = Path.GetDirectoryName(preview);
+        pack.Folder = Path.GetDirectoryName(pack.PreviewPath);
         packs.Add(pack);
     }
 
@@ -317,11 +310,7 @@ internal sealed class PackLibrary
             pack.Category = entry.Category;
             pack.Order = entry.Order;
             pack.Downloads = entry.Downloads;
-            pack.CatalogPreviews = entry.CatalogPreviews;
-            pack.CatalogCursors = entry.CatalogCursors;
-            pack.CatalogRoles = entry.CatalogRoles;
-            pack.CatalogAnimated = entry.CatalogAnimated;
-            pack.TopRated = entry.TopRated;
+            pack.CatalogPicture = entry.CatalogPicture;
             if (entry.Author != null) pack.Author = entry.Author;
         }
     }
@@ -341,7 +330,7 @@ internal sealed class PackLibrary
     private static CursorPack ReadLibraryPack(string dir)
     {
         string folderName = Path.GetFileName(dir);
-        var pack = new CursorPack { Id = "lib:" + folderName, Kind = PackKind.Library, Folder = dir, Category = AddedCategory };
+        var pack = new CursorPack { Id = "lib:" + folderName, Kind = PackKind.Library, Folder = dir, Category = AddedCategory, Added = Directory.GetCreationTimeUtc(dir) };
         string ini = Path.Combine(dir, PackIni);
         try
         {
@@ -570,7 +559,7 @@ internal sealed class PackLibrary
     {
         name = Regex.Replace(name ?? "", @"\s+", " ").Trim();
         if (name.Length > 64) name = name.Substring(0, 64).Trim();
-        return name.Length == 0 ? L.S.UnnamedPack : name;
+        return name.Length == 0 ? "Cursor pack" : name;
     }
 
     private static string SafeFolderName(string name)

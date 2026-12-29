@@ -2,15 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Cursors;
 
 /// <summary>
-/// The Community section: popular cursor sets on rw-designer.com, listed in Packs\catalog.tsv by
+/// The Community section: popular cursor sets on rw-designer.com, listed in packs\catalog.tsv by
 /// tools\update-catalog.ps1. Only names and links ship with the app. A set is downloaded from the site the first time
-/// it's applied, and preview images are fetched as cards come into view, then cached in %LOCALAPPDATA%\Cursors\Catalog.
+/// it's taken, and pictures are fetched as they come into view, then cached in %LOCALAPPDATA%\Cursors\Catalog.
 /// </summary>
 internal static class CommunityCatalog
 {
@@ -20,7 +21,7 @@ internal static class CommunityCatalog
     /// <summary>The site the catalog points at.</summary>
     public static string SiteRoot { get; set; } = "https://www.rw-designer.com";
 
-    public static string CatalogFile { get; set; } = Path.Combine(AppPaths.BundledSourceDir, "catalog.tsv");
+    public static string CatalogFile { get; set; } = Path.Combine(AppPaths.BundledDir, "catalog.tsv");
 
     public static string ImageDir => Path.Combine(AppPaths.DataDir, "Catalog");
 
@@ -32,8 +33,8 @@ internal static class CommunityCatalog
         string[] lines;
         try
         {
-            if (!File.Exists(CatalogFile)) return packs;
-            lines = File.ReadAllLines(CatalogFile, Encoding.UTF8);
+            if (!Bundle.Has(CatalogFile)) return packs;
+            lines = Bundle.ReadLines(CatalogFile).ToArray();
         }
         catch
         {
@@ -71,23 +72,14 @@ internal static class CommunityCatalog
                 License = Get("license"),
                 Url = SetPageUrl(slug),
                 Downloads = int.TryParse(Get("downloads"), out int downloads) ? downloads : 0,
-                CatalogCursors = int.TryParse(Get("cursors"), out int cursors) ? cursors : 0,
-                CatalogRoles = int.TryParse(Get("roles"), out int roles) ? roles : 0,
-                CatalogAnimated = int.TryParse(Get("animated"), out int animated) ? animated : 0,
-                TopRated = Get("toprated") == "1",
-                CatalogPreviews = new[] { arrow, ImageIdOrNull(Get("link")), ImageIdOrNull(Get("text")), ImageIdOrNull(Get("busy")) },
+                CatalogPicture = arrow,
             });
         }
         return packs;
     }
 
-    public static string FormatDownloads(int downloads) => L.Downloads(downloads);
-
-    /// <summary>Public domain and attribution-only licenses, which let anyone share and reuse a set.</summary>
-    public static bool IsOpenLicense(string license) =>
-        license != null && (license.IndexOf("Public Domain", StringComparison.OrdinalIgnoreCase) >= 0
-                            || license.Equals("Attribution Required (CC by)", StringComparison.OrdinalIgnoreCase)
-                            || license.IndexOf("Free Art", StringComparison.OrdinalIgnoreCase) >= 0);
+    public static string FormatDownloads(int downloads) =>
+        downloads.ToString("N0", CultureInfo.CurrentCulture) + Ui.Downloads(downloads);
 
     private static bool IsImageId(string id)
     {
@@ -97,9 +89,7 @@ internal static class CommunityCatalog
         return true;
     }
 
-    private static string ImageIdOrNull(string id) => IsImageId(id) ? id : null;
-
-    /// <summary>A cached preview image, or null if it hasn't been downloaded yet.</summary>
+    /// <summary>A picture that has been fetched before, or null.</summary>
     public static string CachedImage(string id)
     {
         if (!IsImageId(id)) return null;
