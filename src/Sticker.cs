@@ -33,7 +33,7 @@ internal sealed class Sticker
     public float Reach;
 
     private float[] _flap, _shade;
-    private int[] _cast;
+    private Loose _loose;
 
     /// <summary>One of its pictures with the middle at a place in the window.</summary>
     public Layer Put(int[] pixels, PointF at, float opacity = 1) => new()
@@ -126,45 +126,18 @@ internal sealed class Sticker
     /// <summary>The sticker in the air: larger or smaller, turned some more, with its shadow a way below it.</summary>
     public Layer Flying(float x, float y, float size, float turned, float shadowDown)
     {
-        float k = Scale;
-        int room = (int)Math.Ceiling(24 * k), cw = Width + 2 * room, ch = Height + 2 * room;
-        if (_cast == null)
-        {
-            var cast = new float[cw * ch];
-            for (int j = 0; j < Height; j++)
-                for (int n = 0; n < Width; n++) cast[(j + room) * cw + n + room] = ((uint)Front[j * Width + n] >> 24) / 255f;
-            Pictures.Blur(cast, cw, ch, 8 * k);
-            _cast = new int[cw * ch];
-            for (int i = 0; i < cast.Length; i++) _cast[i] = (int)Pictures.Paint(Theme.ShadowInk, 0.45f * cast[i]);
-        }
-
-        float cos = (float)Math.Cos(turned), sin = (float)Math.Sin(turned);
-        int w = (int)Math.Ceiling((cw * Math.Abs(cos) + ch * Math.Abs(sin)) * size) + 2;
-        int h = (int)Math.Ceiling((cw * Math.Abs(sin) + ch * Math.Abs(cos)) * size + shadowDown) + 2;
-        int left = (int)Math.Round(x - w / 2f), top = (int)Math.Round(y - h / 2f + shadowDown / 2);
-        var pixels = new int[w * h];
-        // One pixel of a small sticker stands for several of the large one, so it looks at a few of them.
-        int taps = size > 0.75f ? 1 : size > 0.4f ? 2 : 3;
-        for (int j = 0, i = 0; j < h; j++)
-        {
-            for (int n = 0; n < w; n++, i++)
-            {
-                float px = left + n + 0.5f - x, py = top + j + 0.5f - y;
-                uint under = Pictures.Sample(_cast, cw, ch, (px * cos + (py - shadowDown) * sin) / size + cw / 2f, ((py - shadowDown) * cos - px * sin) / size + ch / 2f);
-                uint over = taps == 1
-                    ? Pictures.Sample(Front, Width, Height, (px * cos + py * sin) / size + Width / 2f, (py * cos - px * sin) / size + Height / 2f)
-                    : Pictures.Average(Front, Width, Height, (px * cos + py * sin) / size + Width / 2f, (py * cos - px * sin) / size + Height / 2f, 1 / size, taps);
-                pixels[i] = (int)Layer.Over(over, over >> 24, under);
-            }
-        }
-        return new Layer { X = left, Y = top, Width = w, Height = h, Pixels = pixels, Opacity = 256 };
+        GetReady();
+        return _loose.At(x, y, size, turned, shadowDown);
     }
+
+    /// <summary>Makes what flying takes, so that it doesn't have to be done on the way.</summary>
+    public void GetReady() => _loose ??= new Loose(Front, Width, Height, 8 * Scale, 0.45f);
 
     /// <summary>What moving takes beside the sticker itself, dropped again once it lies still.</summary>
     public void Settle()
     {
         _flap = _shade = null;
-        _cast = null;
+        _loose = null;
     }
 
     /// <summary>

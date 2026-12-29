@@ -117,6 +117,7 @@ internal sealed partial class MainWindow
         _columns = Math.Max(1, (int)(room / (CellWidth * S)));
         _cellWidth = room / _columns;
         LayOutStrip();
+        LayOutPacket();
         _scroll.Target = Clamp(_scroll.Target, 0, MaxScroll);
         _scroll.Value = Clamp(_scroll.Value, 0, MaxScroll);
     }

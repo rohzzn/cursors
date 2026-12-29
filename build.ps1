@@ -43,7 +43,10 @@ $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object F
 $fonts = @(Get-ChildItem (Join-Path $root 'fonts') -Filter *.ttf | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
 if (-not $fonts) { Write-Warning 'No font in fonts\, so this build uses Segoe UI (see fonts\README.md).' }
 
-# So does the library in packs\ (rebuilt by tools\build-packs.ps1), as one zip. Everything in it gets the same date, so
+# So do the pictures of the packet it comes in (made by tools\packet).
+$packet = Get-ChildItem (Join-Path $root 'packet') -Filter *.jpg | Sort-Object Name | ForEach-Object { "/resource:$($_.FullName),packet/$($_.Name)" }
+
+# And the library in packs\ (rebuilt by tools\build-packs.ps1), as one zip. Everything in it gets the same date, so
 # that the same files always make the same exe.
 $packs = Join-Path $root 'packs'
 if (-not (Test-Path (Join-Path $packs 'NOTICE.md'))) { throw 'packs\ is missing; run tools\build-packs.ps1 first.' }
@@ -68,7 +71,7 @@ finally { $zip.Dispose() }
 & $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:anycpu /optimize+ /debug- /deterministic+ /unsafe+ `
     /langversion:latest /warn:4 /nowarn:1591 `
     "/out:$out\Cursors.exe" "/win32manifest:$root\app.manifest" "/win32icon:$icon" `
-    @refs @fonts "/resource:$library,packs.zip" @sources
+    @refs @fonts @packet "/resource:$library,packs.zip" @sources
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 
 $size = [math]::Round((Get-Item "$out\Cursors.exe").Length / 1MB)

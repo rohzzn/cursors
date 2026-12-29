@@ -55,6 +55,9 @@ internal struct Layer
     public int X, Y, Width, Height;
     public int[] Pixels;
 
+    /// <summary>Instead of a picture: something in the air, which draws itself.</summary>
+    public Loose Air;
+
     /// <summary>0 to 256.</summary>
     public int Opacity;
 
@@ -76,6 +79,11 @@ internal struct Layer
         var part = Rectangle.Intersect(clip, Bounds);
         if (part.Width <= 0 || part.Height <= 0 || Opacity <= 0) return;
         uint opacity = (uint)Opacity;
+        if (Air != null)
+        {
+            Air.Draw(frame, part, opacity);
+            return;
+        }
         fixed (int* pixels = Pixels)
         {
             for (int y = part.Top; y < part.Bottom; y++)

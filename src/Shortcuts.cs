@@ -8,8 +8,8 @@ using System.Windows.Forms;
 namespace Cursors;
 
 /// <summary>
-/// Start menu and desktop shortcuts, so the portable app shows up in Windows search. The Start menu shortcut is kept
-/// in place; the desktop one is created on first run only, so deleting it sticks. Both follow the exe if it moves.
+/// Start menu and desktop shortcuts, so the app shows up in Windows search. The Start menu shortcut is kept in place;
+/// the desktop one is created on first run only, so deleting it sticks. Both follow the exe if it moves.
 /// </summary>
 internal static class Shortcuts
 {
@@ -22,7 +22,7 @@ internal static class Shortcuts
     {
         try
         {
-            string exe = Application.ExecutablePath;
+            string exe = Setup.Copy;
             var settings = IniFile.Read(AppPaths.SettingsFile);
             bool firstRun = !settings.ContainsKey("shortcuts");
             Update(StartMenuPath, exe, createIfMissing: true);
@@ -34,6 +34,22 @@ internal static class Shortcuts
             }
         }
         catch { }
+    }
+
+    /// <summary>Whether this copy is the one that opens from the Start menu.</summary>
+    public static bool LeadHere
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(StartMenuPath) && Target(StartMenuPath) is string target && Setup.IsSame(target, Application.ExecutablePath);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
     }
 
     /// <summary>Deletes the shortcuts that point at this app.</summary>
@@ -55,7 +71,7 @@ internal static class Shortcuts
         {
             // Only a shortcut to a Cursors.exe is ours to fix, for example after the app was moved.
             string target = Target(path);
-            if (!IsOurs(target) || string.Equals(Path.GetFullPath(target), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase)) return;
+            if (!IsOurs(target) || Setup.IsSame(target, exe)) return;
         }
         else if (!createIfMissing)
         {

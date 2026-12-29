@@ -39,13 +39,14 @@ internal sealed partial class MainWindow
 
         _onSheet.Clear();
         _onTop.Clear();
-        PutSheet();
+        if (!IsPacked) PutSheet();
+        PutPacket();
         PutStrip();
-        PutBar();
+        if (_packet == null) PutBar();
         PutMessage();
         if (_outline.Pixels != null) Put(_onTop, _outline);
         foreach (var flight in _flights)
-            if (flight.Now.Pixels != null) Put(_onTop, flight.Now);
+            Put(_onTop, flight.Now);
 
         // The rings move with the sheet. Their middle slows down on the way up, though, or the community's many rows would
         // only have straight lines behind them.
@@ -53,7 +54,8 @@ internal sealed partial class MainWindow
         _ringMiddle = window.Height * RingY - moved;
         _ringsLeftOut = Scrolled - moved;
         _veil = Math.Min(1, Scrolled / (30 * S));
-        int bands = Math.Min(Environment.ProcessorCount, 1 + _part.Width * _part.Height / 160000);
+        // More parts than cores, because there's more to do in some of them.
+        int bands = Math.Min(3 * Environment.ProcessorCount, 1 + _part.Width * _part.Height / 50000);
         if (bands == 1) DrawBand(_part);
         else
         {
@@ -99,9 +101,16 @@ internal sealed partial class MainWindow
     {
         double now = Now;
         InSight(0, out int first, out int last);
-        for (int i = first; i <= last; i++) PutSticker(_shown[i], now);
+        for (int i = first; i <= last; i++)
+        {
+            int from = _onSheet.Count;
+            PutSticker(_shown[i], now);
+            if (IsUsed(_shown[i])) Fade(_onSheet, from, _fresh.Value);
+        }
+        int names = _onSheet.Count;
         for (int i = first; i <= last; i++)
             if (HasName(_shown[i])) PutName(_shown[i]);
+        Fade(_onSheet, names, _fresh.Value);
         if (_byKeyboard && _focus >= first && _focus <= last) PutFocus();
         if (_shown.Count == 0)
         {
@@ -112,6 +121,7 @@ internal sealed partial class MainWindow
 
     private void PutSticker(Card card, double now)
     {
+        if (IsInAir(card)) return;
         var middle = Middle(card.Index);
         if (card.IsAdd) PutAdd(middle, card == _pointed);
         else if (card.Cut == null)
@@ -197,7 +207,7 @@ internal sealed partial class MainWindow
 
     private Rectangle BarPlace => new(ClientSize.Width - Px(16), StripPx, Px(16), Math.Max(0, ClientSize.Height - StripPx));
 
-    private bool OverBar(Point p) => MaxScroll > 0 && BarPlace.Contains(p);
+    private bool OverBar(Point p) => _packet == null && MaxScroll > 0 && BarPlace.Contains(p);
 
     private RectangleF Thumb()
     {

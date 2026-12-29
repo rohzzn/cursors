@@ -9,7 +9,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
 
 namespace Cursors;
 
@@ -59,7 +58,7 @@ internal static class Updates
         if (release.Program == null || release.Sha256 == null) return false;
         try
         {
-            using (File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "update.tmp"), 1, FileOptions.DeleteOnClose)) { }
+            using (File.Create(Path.Combine(Path.GetDirectoryName(Setup.Copy), "update.tmp"), 1, FileOptions.DeleteOnClose)) { }
             return true;
         }
         catch (Exception)
@@ -83,7 +82,7 @@ internal static class Updates
         Thread.CurrentThread.IsBackground = false;
         try
         {
-            PutInPlace(file);
+            Setup.Replace(Setup.Copy, file);
         }
         finally
         {
@@ -91,26 +90,8 @@ internal static class Updates
         }
     }
 
-    /// <summary>A program that's running can't be overwritten but renamed.</summary>
-    private static void PutInPlace(string file)
-    {
-        string me = Application.ExecutablePath;
-        File.Copy(file, me + ".new", true);
-        File.Delete(me + ".old");
-        File.Move(me, me + ".old");
-        try
-        {
-            File.Move(me + ".new", me);
-        }
-        catch
-        {
-            File.Move(me + ".old", me);
-            throw;
-        }
-    }
-
     /// <summary>Starts the new version, which waits for this one to close.</summary>
-    public static void StartNew() => Process.Start(Application.ExecutablePath, "--after " + Process.GetCurrentProcess().Id);
+    public static void StartNew() => Process.Start(Setup.Copy, "--after " + Process.GetCurrentProcess().Id);
 
     public static void WaitFor(string process)
     {
@@ -125,12 +106,12 @@ internal static class Updates
     /// <summary>Takes away what an update leaves behind.</summary>
     public static void TidyUp()
     {
-        string before = Application.ExecutablePath + ".old";
+        string before = Setup.Copy + ".old";
         try
         {
-            if (File.Exists(before)) Bundle.TakeOver(new DirectoryInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Packs")));
+            if (File.Exists(before)) Bundle.TakeOver(new DirectoryInfo(Path.Combine(Path.GetDirectoryName(Setup.Copy), "Packs")));
             File.Delete(before);
-            File.Delete(Application.ExecutablePath + ".new");
+            File.Delete(Setup.Copy + ".new");
             if (Directory.Exists(Work)) Directory.Delete(Work, true);
         }
         catch (Exception) { } // next time

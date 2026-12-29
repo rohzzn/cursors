@@ -63,9 +63,10 @@ internal sealed partial class MainWindow : Form
 
     private int Px(float units) => (int)Math.Round(units * S);
 
-    public MainWindow()
+    public MainWindow(Opening opening = Opening.App)
     {
-        Text = "Cursors";
+        _opening = opening;
+        Text = TitleFor(opening);
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
@@ -86,8 +87,9 @@ internal sealed partial class MainWindow : Form
         _applier.Completed += OnApplyCompleted;
         InitStrip();
         InitSearch();
+        InitPacket();
 
-        PackLibrary.SnapshotCurrentOnce();
+        if (opening == Opening.App) PackLibrary.SnapshotCurrentOnce();
         ReloadLibrary();
         RestoreWindowBounds();
     }
@@ -122,13 +124,14 @@ internal sealed partial class MainWindow : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        LookForUpdate();
+        if (_packet == null) LookForUpdate();
+        else Animate();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _applier.WaitIdle(3000);
-        SaveSettings();
+        if (_opening == Opening.App || _installed != null) SaveSettings();
         base.OnFormClosing(e);
     }
 
@@ -220,6 +223,7 @@ internal sealed partial class MainWindow : Form
             FitSearch();
             foreach (var card in _withCut) LieFlat(card); // they're cut again for the new size, and stay until then
         }
+        FitPacket();
         LayOut();
         if (first > 0) _scroll.Snap(Clamp(first / _columns * CellHeight * S, 0, MaxScroll));
         Supply();
@@ -275,7 +279,7 @@ internal sealed partial class MainWindow : Form
                 _usedId ?? (_settings.TryGetValue("selected", out var saved) ? saved : null))?.Id;
         _firstId ??= _usedId;
         PutInOrder();
-        if (first && UsedCard()?.Pack is CursorPack used && IsMine(used)) _view = View.Mine;
+        if (first && _opening == Opening.App && UsedCard()?.Pack is CursorPack used && IsMine(used)) _view = View.Mine;
         Fill(again: !first);
         if (!first) PointAtMouse();
     }
@@ -527,6 +531,7 @@ internal sealed partial class MainWindow : Form
         bool busy = StepScroll(dt);
         busy |= StepStickers(now, dt);
         busy |= StepFlights(now);
+        busy |= StepPacket(now, dt);
         busy |= StepStrip(dt);
         busy |= StepMessage(now, dt);
         if (!busy) _pace.Stop();

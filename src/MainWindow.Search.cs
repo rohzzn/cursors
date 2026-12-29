@@ -174,7 +174,7 @@ internal sealed partial class MainWindow
     protected override void OnKeyPress(KeyPressEventArgs e)
     {
         base.OnKeyPress(e);
-        if (e.Handled || _search.Focused || char.IsControl(e.KeyChar) || char.IsWhiteSpace(e.KeyChar)) return;
+        if (e.Handled || _packet != null || _search.Focused || char.IsControl(e.KeyChar) || char.IsWhiteSpace(e.KeyChar)) return;
         _search.Focus();
         _search.SelectionStart = _search.TextLength;
         _search.SelectedText = e.KeyChar.ToString();

@@ -14,6 +14,9 @@ internal static class AppPaths
     public static readonly string BundledDir = Path.Combine(DataDir, "Bundled");
     public static readonly string SettingsFile = Path.Combine(DataDir, "settings.ini");
     public static readonly string PreviousFile = Path.Combine(DataDir, "previous.ini");
+
+    /// <summary>Whether a file is one of the app's own, which would be gone with it.</summary>
+    public static bool IsOurs(string file) => file != null && CursorScheme.Normalize(file).StartsWith(CursorScheme.Normalize(DataDir) + "\\", StringComparison.Ordinal);
 }
 
 /// <summary>Tiny key=value store. Holds only UI state; the cursor itself persists in the Windows registry.</summary>

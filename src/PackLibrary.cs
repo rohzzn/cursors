@@ -238,30 +238,47 @@ internal sealed class PackLibrary
         IniFile.Write(AppPaths.PreviousFile, values);
     }
 
-    private static void LoadPrevious(List<CursorPack> packs, CursorPack fallback)
+    /// <summary>What was on the mouse before this app, or null if that isn't known or its files are gone.</summary>
+    private static CursorPack ReadPrevious()
     {
         var values = IniFile.Read(AppPaths.PreviousFile);
-        if (values.Count == 0) return;
-
         var pack = new CursorPack { Id = "prev", Kind = PackKind.Previous, Category = AddedCategory, Order = -1 };
         for (int i = 0; i < CursorPack.RoleCount; i++)
             if (values.TryGetValue(CursorPack.RegistryNames[i], out var v) && v.Length > 0) pack.Values[i] = v;
-        string preview = pack.PreviewPath;
-        if (preview == null) return;
+        pack.SchemeName = values.TryGetValue("name", out var name) ? name : "";
+        return pack.PreviewPath != null ? pack : null;
+    }
 
+    /// <summary>The same pointers, whatever the two are called.</summary>
+    private static CursorPack Twin(CursorPack pack, IEnumerable<CursorPack> packs, CursorPack fallback)
+    {
+        string[] Files(CursorPack of) => Enumerable.Range(0, CursorPack.RoleCount).Select(i => CursorScheme.Normalize(CursorScheme.Effective(of, fallback, i))).ToArray();
+        var mine = Files(pack);
+        return packs.FirstOrDefault(other => Files(other).SequenceEqual(mine));
+    }
+
+    /// <summary>What goes back on the mouse when the app goes: what was there before it, or else Windows' own.</summary>
+    public CursorPack Before
+    {
+        get
+        {
+            var pack = ReadPrevious();
+            if (pack == null || pack.Values.Any(AppPaths.IsOurs)) return WindowsDefault;
+            return Twin(pack, Packs.Where(p => p.Kind == PackKind.Windows), WindowsDefault) ?? pack;
+        }
+    }
+
+    private static void LoadPrevious(List<CursorPack> packs, CursorPack fallback)
+    {
         // Only show the snapshot when no other pack already represents those exact cursors.
-        var mine = Enumerable.Range(0, CursorPack.RoleCount)
-            .Select(i => CursorScheme.Normalize(CursorScheme.Effective(pack, fallback, i))).ToArray();
-        foreach (var other in packs)
-            if (Enumerable.Range(0, CursorPack.RoleCount).All(i => CursorScheme.Normalize(CursorScheme.Effective(other, fallback, i)) == mine[i]))
-                return;
+        var pack = ReadPrevious();
+        if (pack == null || Twin(pack, packs, fallback) != null) return;
 
-        values.TryGetValue("name", out var name);
-        pack.SchemeName = name ?? "";
+        string name = pack.SchemeName;
         pack.Label = string.IsNullOrWhiteSpace(name) || packs.Any(p => string.Equals(p.Label, name, StringComparison.OrdinalIgnoreCase))
             ? "Previous cursors"
             : name;
-        pack.Folder = Path.GetDirectoryName(preview);
+        pack.Folder = Path.GetDirectoryName(pack.PreviewPath);
         packs.Add(pack);
     }
 

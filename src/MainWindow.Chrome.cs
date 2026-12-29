@@ -148,7 +148,7 @@ internal sealed partial class MainWindow
         int edge = FrameThickness;
         if (!Native.IsZoomed(Handle) && p.Y < edge)
             return p.X < edge * 2 ? Native.HTTOPLEFT : p.X >= ClientSize.Width - edge * 2 ? Native.HTTOPRIGHT : Native.HTTOP;
-        if (p.Y >= StripPx || _field.Contains(p)) return Native.HTCLIENT;
+        if (p.Y >= StripPx || _packet == null && _field.Contains(p)) return Native.HTCLIENT;
         return KeyAt(p)?.Hit ?? Native.HTCAPTION; // the rest of the strip moves the window
     }
 }

@@ -37,7 +37,7 @@ internal sealed partial class MainWindow
     /// <summary>Has the ones in the window cut out first, then those just above and below it.</summary>
     private void Supply()
     {
-        if (!IsHandleCreated || ClientSize.Height == 0) return;
+        if (!IsHandleCreated || ClientSize.Height == 0 || _opening == Opening.Leaving) return;
         if (_pointed != null) Order(_pointed);
         InSight(0, out int first, out int last);
         for (int i = first; i <= last; i++) Order(_shown[i]);
@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
     {
         if (card.IsAdd || card.Cutting || card.Failed) return;
         // The ones that move are cut with everything it takes.
-        bool all = card == _pointed || IsUsed(card) || card.Cut?.Front != null || _byKeyboard && card.Index == _focus;
+        bool all = _packet != null || card == _pointed || IsUsed(card) || card.Cut?.Front != null || _byKeyboard && card.Index == _focus;
         if (card.Cut != null && card.CutFor == S && (!all || card.Cut.Front != null)) return;
         bool fetch = card.Fetch;
         if (fetch ? _fetching >= Fetchers : _cutting >= Cutters) return;
@@ -103,7 +103,7 @@ internal sealed partial class MainWindow
         else
         {
             card.Fetch = false;
-            if (card.Cut == null)
+            if (card.Cut == null && !IsPacked)
             {
                 // The first windowful comes in one after the other, everything further down at once.
                 double now = Now;
@@ -112,14 +112,14 @@ internal sealed partial class MainWindow
                 card.ShownAt = first == 0 && card.Index <= last ? Math.Max(now, _opened + 12.5 * card.Index) : now;
                 if (!_calm) SetMoving(card);
             }
-            else if (card.CutFor != scale) Invalidate(); // the one before may have been larger than its place is now
+            else if (card.Cut != null && card.CutFor != scale) Invalidate(); // the one before may have been larger than its place is now
             card.Cut = cut;
             card.CutFor = scale;
             LieFlat(card);
             _withCut.Add(card);
             if (_withCut.Count > MostCut) Trim();
         }
-        if (card.Index >= 0) InvalidateCard(card);
+        if (card.Index >= 0 && !IsPacked) InvalidateCard(card);
         if (card == _pointed) SetMoving(card); // its corner can come up now
         Supply();
     }
@@ -279,7 +279,7 @@ internal sealed partial class MainWindow
         for (int i = _flights.Count - 1; i >= 0; i--)
         {
             var flight = _flights[i];
-            if (flight.Now.Pixels != null) Invalidate(flight.Now.Bounds);
+            if (flight.Now.Opacity > 0) Invalidate(flight.Now.Bounds);
             float share = Clamp((float)((now - flight.Start) / flight.Long), 0, 1);
             if (share >= 1 || flight.Card.Index < 0)
             {

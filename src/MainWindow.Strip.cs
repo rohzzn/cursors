@@ -75,9 +75,11 @@ internal sealed partial class MainWindow
 
     private Key KeyAt(Point p)
     {
-        if (p.Y < 0 || p.Y >= StripPx) return null;
+        bool strip = p.Y >= 0 && p.Y < StripPx;
         foreach (var key in _frameKeys)
-            if (key.Place.Contains(p) || key.Hit == Native.HTCLOSE && p.X >= key.Place.Left) return key; // the corner closes too
+            if (strip && (key.Place.Contains(p) || key.Hit == Native.HTCLOSE && p.X >= key.Place.Left)) return key; // the corner closes too
+        if (_packet != null) return PacketKeyAt(p);
+        if (!strip) return null;
         if (_hasNews && _news.Place.Contains(p)) return _news;
         return Array.Find(_words, word => word.Place.Contains(p));
     }
@@ -115,9 +117,11 @@ internal sealed partial class MainWindow
     private void PutStrip()
     {
         bool searching = _queryWords.Length > 0;
+        int from = _onTop.Count;
         foreach (var word in _words) PutKey(word, on: !searching && word.View == _view, KeyPadding);
         if (_hasNews) PutNews();
         PutField();
+        Fade(_onTop, from, _fresh.Value);
         foreach (var key in _frameKeys) PutFrameKey(key);
     }
 

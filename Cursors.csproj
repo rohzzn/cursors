@@ -21,6 +21,8 @@
     <Compile Include="src\**\*.cs" />
     <!-- The letters, when they're there: see fonts\README.md. -->
     <EmbeddedResource Include="fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <!-- The packet it comes in: pictures made by tools\packet. -->
+    <EmbeddedResource Include="packet\*.jpg" LogicalName="packet/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- The bundled library goes into the exe as one zip (rebuilt with tools\build-packs.ps1). -->

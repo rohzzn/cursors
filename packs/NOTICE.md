@@ -12,6 +12,8 @@ Changes made for bundling:
 
 The conversion tool (`tools/PackTool`), the recipe (`tools/packs.recipe`) and the upstream source list (`tools/SOURCES.md`) are the corresponding source for these changes.
 
+The packet that the app comes in shows eleven stickers with pointers from these packs: Bibata Modern Ice (twice, recolored), Bibata Amber, Neon Lime, Neon Magenta, Fuchsia, Banana, Banana Blue, macOS, Retrosmart Win and Adventure. Their authors are in the table below. The pictures of the packet (`packet/` in the repository) are under the GPL-3.0-only, and `tools/packet` is their source.
+
 | Pack | Category | Author | License | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Bibata Modern Classic | Minimal | Kaiz Khatri (ful1e5) | GPL-3.0-only | https://github.com/ful1e5/Bibata_Cursor |  |

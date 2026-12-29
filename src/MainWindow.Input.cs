@@ -26,7 +26,7 @@ internal sealed partial class MainWindow
         bool inside = ClientRectangle.Contains(p);
         var key = inside ? KeyAt(p) : null;
         SetOver(key);
-        bool overField = inside && key == null && _field.Contains(p);
+        bool overField = inside && key == null && _packet == null && _field.Contains(p);
         if (overField != _overField)
         {
             _overField = overField;
@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
             _barLit.Target = bar ? 1 : 0;
             Animate();
         }
-        int index = inside && !bar ? IndexAt(p) : -1;
+        int index = inside && !bar && _packet == null ? IndexAt(p) : -1;
         PointAt(index < 0 ? null : _shown[index]);
     }
 
@@ -124,7 +124,7 @@ internal sealed partial class MainWindow
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (!_dragging) ScrollTo(_scroll.Target - e.Delta / 120f * 110 * S);
+        if (!_dragging && _packet == null) ScrollTo(_scroll.Target - e.Delta / 120f * 110 * S);
     }
 
     /// <summary>Cut, copy and paste, as every text field has them.</summary>
@@ -143,6 +143,7 @@ internal sealed partial class MainWindow
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (_packet != null) return KeyInPacket(keyData) || base.ProcessCmdKey(ref msg, keyData);
         switch (keyData)
         {
             case Keys.Control | Keys.Tab:
@@ -270,7 +271,7 @@ internal sealed partial class MainWindow
     protected override void OnDragEnter(DragEventArgs e)
     {
         base.OnDragEnter(e);
-        e.Effect = DropEffect(e);
+        e.Effect = _packet == null ? DropEffect(e) : DragDropEffects.None;
         SetDropping(e.Effect != DragDropEffects.None);
     }
 

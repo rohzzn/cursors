@@ -2,6 +2,22 @@
 
 All notable changes to Cursors are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-29
+
+### Added
+
+- **It comes in a packet.** The first time you open `Cursors.exe`, there's a foil packet of pointers with one key below it: **install**. Click it, and the packet tears open, the stickers fly to their places, and you're in the app. Nothing is written to the disk before that click, and admin rights aren't needed.
+- **A place of its own.** Installed, Cursors is in `%LOCALAPPDATA%\Programs\Cursors`, so the file you downloaded can go.
+- **In Windows' list of apps.** You can remove it there. The pointer you had before Cursors comes back, the app takes its shortcuts, settings and files with it, and packs you added yourself go to the Recycle Bin.
+- **`--portable`** runs it from where the file is, without installing it.
+
+### Changed
+
+- **Opening a newer download** replaces the version that's installed. One that's installed already just opens.
+- **`Cursors.exe --uninstall`** asks first now, and removes everything. With `--quiet` it doesn't ask.
+
+2.0 and 2.1 stay where they are when they update with their key.
+
 ## [2.1.0] - 2026-12-29
 
 ### Changed

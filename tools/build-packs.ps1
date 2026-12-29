@@ -105,6 +105,8 @@ $notice = New-Object System.Text.StringBuilder
 [void]$notice.AppendLine()
 [void]$notice.AppendLine('The conversion tool (`tools/PackTool`), the recipe (`tools/packs.recipe`) and the upstream source list (`tools/SOURCES.md`) are the corresponding source for these changes.')
 [void]$notice.AppendLine()
+[void]$notice.AppendLine('The packet that the app comes in shows eleven stickers with pointers from these packs: Bibata Modern Ice (twice, recolored), Bibata Amber, Neon Lime, Neon Magenta, Fuchsia, Banana, Banana Blue, macOS, Retrosmart Win and Adventure. Their authors are in the table below. The pictures of the packet (`packet/` in the repository) are under the GPL-3.0-only, and `tools/packet` is their source.')
+[void]$notice.AppendLine()
 [void]$notice.AppendLine('| Pack | Category | Author | License | Source | Notes |')
 [void]$notice.AppendLine('| --- | --- | --- | --- | --- | --- |')
 foreach ($r in $rows | Sort-Object Rank, Order, Name) {
