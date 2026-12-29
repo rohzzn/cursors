@@ -2,7 +2,7 @@
 
 All notable changes to Cursors are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-28
 
 ### Added
 
@@ -20,6 +20,10 @@ All notable changes to Cursors are listed here. The format follows [Keep a Chang
 
 - **Sidebar, sort and filters.** The pages and the search take their place.
 - **Restore default.** The Windows cursors are the very first pack under **built in**, and `Cursors.exe --restore` still works.
+
+### Fixed
+
+- **Empty pictures.** A pointer whose file has an empty size in it, or an animation that starts with an empty frame, shows its picture now.
 
 ## [1.2.0] - 2026-09-15
 

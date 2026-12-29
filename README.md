@@ -36,9 +36,11 @@ A small, native app with 60 built-in cursor styles and 11,548 community cursor s
 
 ## Download
 
-1. Download the **`Cursors-<version>-windows.zip`** file from the [latest release](https://github.com/rohzzn/cursors/releases/latest).
+1. Press **download** on [cursors.rohan.run](https://cursors.rohan.run), or take the **`Cursors-<version>-windows.zip`** file from the [latest release](https://github.com/rohzzn/cursors/releases/latest).
 2. Extract it anywhere, keeping `Cursors.exe` and the `Packs` folder together.
 3. Run **`Cursors.exe`**. There's nothing to install, and admin rights aren't needed. The first launch adds Cursors to the Start menu and the desktop, so you can find it in Windows search.
+
+**Coming from version 1?** Close the old one first. Your packs and settings stay, and its folder can be deleted once the new one has started.
 
 **If you see "Windows protected your PC":** the app isn't code-signed yet, so SmartScreen may warn on first launch. Choose **More info → Run anyway**. Each release lists the zip's SHA-256 so you can check your download.
 
