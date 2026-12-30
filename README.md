@@ -14,6 +14,8 @@ One file with 60 built-in cursor styles and 11,548 community cursor sets. Point 
 ![One file, 34 MB](https://img.shields.io/badge/one%20file-34%20MB-2b2b2b)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b2b2b)](LICENSE)
 
+<a href="https://buymeacoffee.com/rohzzn"><img src="https://raw.githubusercontent.com/rohzzn/.github/main/coffee.gif" width="262" alt="Buy me a coffee"></a>
+
 <br>
 
 <img src="docs/cursors.gif" alt="The Cursors window, a blue sheet full of pointer stickers. The mouse wears each pointer it goes over, a click takes the sticker off the sheet, and typing neon finds more of them." width="880">
